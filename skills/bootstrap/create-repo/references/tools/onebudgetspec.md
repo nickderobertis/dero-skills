@@ -360,7 +360,7 @@ release's whole payload is usable.
   Its check elsewhere is unchanged: the release tail and `just gate` still run it, under its other
   label. `<name>-ci-check-time` and `<name>-ci-job-count` do not carry it: on a pull request
   they read that run's own jobs. Neither does `<name>-cache-headroom`, which reads the
-  repository's cache listing with the job's token on any event.
+  repository's cache usage and listing with the job's token on any event.
 - **A base push takes the merged pull request's figures.** A push to main reads no saved
   results. Each row it would leave unavailable, and each whose command would run, takes the
   figure of the pull request that merged it, so a pull request's value and its baseline are
@@ -516,29 +516,39 @@ scripts/actions-budget-figures.sh cache-headroom [--family PREFIX]... [--repo OW
 
 - **`cache-headroom` (gigabytes, a minimum).** Like `cache-use` it runs in
   `nx-remote-cache.mjs` and needs node, not onevcs, reading `GH_TOKEN` or
-  `GITHUB_TOKEN`, `GITHUB_API_URL` and `GITHUB_REPOSITORY`. It reads
-  `actions/cache/storage-limit`, then every page of `actions/caches` sorted by
-  `created_at`, because a small cache can sit below any number of results. GitHub sorts by
-  no unique field and reorders ties between pages, so when those pages fall short of the
-  total it reads the listing again narrowed by `key` prefix, until each answer holds its
-  whole total in one response, counting entries by id. A listing still short of its total,
-  such as over 100 entries of one key that the reads never all show, writes no figure. It never reads `actions/cache/usage`, measured lagging the listing
-  by up to 715 MB. The figure is the allowance less the bytes of every entry, results
-  included because they take real capacity, in gigabytes of 1,000,000,000 bytes. The
+  `GITHUB_TOKEN`, `GITHUB_API_URL` and `GITHUB_REPOSITORY`. It makes four reads plus one
+  per `--family`, whatever the repository's cache count. It reads
+  `actions/cache/storage-limit`, then `actions/cache/usage` for the total bytes and count,
+  then one page of `actions/caches` per named family (narrowed by `key`, newest first, 100
+  to a page, never a second page), one page of one `nx-cache-` result sorted oldest first
+  for the result count and the oldest result's age, and one page of the 100 largest entries.
+  It used to page the whole listing instead, and on onetaskgraph's 5,620 caches that took
+  about 644 requests and 210 s, over the 120 s report budget on every pull request; the
+  count grows back with ordinary CI after any cleanup. The usage total lags the listing,
+  measured 506 MB behind while caches were being deleted and up to 715 MB recorded. A
+  report-only figure tolerates that error in exchange for a cost that no longer grows with
+  the cache count. What it drops is exactness, the result bytes (only their count is
+  reported) and any per-family breakdown below the 100 largest entries. The figure is the
+  allowance less the usage total, with the named families' older copies excluded from that
+  total, in gigabytes of 1,000,000,000 bytes. The
   allowance is `max_cache_size_gb` × 1,073,741,824 bytes, since GitHub's line is 10 GiB
   (10.737 of these gigabytes) and not 10 GB. A job holding `actions: read`, as every
   pull-request `budgets` job and the release tail does, is answered 403 on the storage
-  limit, so a 403 there uses GitHub's stated 10 GiB (10,737,418,240 bytes). A family `--family` names counts only its
-  newest entry, its older copies' bytes going to the detail; every other entry counts in
-  full. A named family holding more than two entries reads 0, naming it in the detail,
-  because two is the most a working cleanup leaves. Bytes above the line read negative,
-  an over-budget reading and no error: a listing can stand above the line for minutes
-  before anything is removed. The detail gives the allowance and its source, non-result bytes per family
-  (the key without its trailing hashes), result entries and bytes, the oldest result's
-  age, the requests made and the lowest `X-RateLimit-Remaining` any response carried,
-  since these endpoints draw a core counter `gh api rate_limit` does not report. Any other
-  failed read, a listing's 403 or a storage limit's 429 among them, writes nothing and
-  exits 1.
+  limit, so a 403 there uses GitHub's stated 10 GiB (10,737,418,240 bytes). A family
+  `--family` names counts only its newest entry, its older copies' bytes going to the
+  detail. A named family holding more than two copies reads 0, because two is the most a
+  working cleanup leaves: counted by its page's `total_count`, or by the keys it owns when
+  that page holds them all (a longer named prefix owns its own). The detail names it, its
+  count and the older-copy bytes its one page holds, a lower bound when the family runs
+  past that page. Bytes above the line read
+  negative, an over-budget reading and no error: a listing can stand above the line for
+  minutes before anything is removed. The detail gives the allowance and its source, the
+  usage total and count as GitHub reports them, the counted bytes, non-result bytes per
+  family (the key without its trailing hashes) among the 100 largest entries, each named
+  family's newest key and older copies, the result count, the oldest result's age, the
+  requests made and the lowest `X-RateLimit-Remaining` any response carried, since these
+  endpoints draw a core counter `gh api rate_limit` does not report. Any other failed
+  read, a usage read's 403 or a storage limit's 429 among them, writes nothing and exits 1.
 
 **The copy rule.** A repository copies the script to
 `scripts/actions-budget-figures.sh` and names that copy as its budgets'
@@ -644,7 +654,7 @@ warm workflow runs, [actions-cache-prune.mjs](../../assets/ci/actions-cache-prun
 The source owns the command interface, telemetry schemas, validation and readers;
 consult it for fields and statuses rather than maintaining a second contract here.
 The adjacent versions files and baseline checker detect edited or stale copies;
-`nx-remote-cache.mjs` is at version 12.
+`nx-remote-cache.mjs` is at version 13.
 The composer reads the sidecar pin and promotion branch pattern from its exports.
 
 Each existing CI job decides trust, starts the pinned sidecar at the workspace

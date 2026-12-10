@@ -4,7 +4,8 @@ Each case runs the real script, the way a composed repository's workflow does, a
 HTTP server standing in for GitHub at its REST boundary and replaying a recorded listing
 (`external/fixtures/cache-listings/`). Keys are matched by prefix, pages cut by `per_page` and
 entries tied on the sort key reordered between pages, as GitHub does, so a script that reads
-one page less, or pages by a key entries share, sees what it would on GitHub.
+one page less, or pages by a key entries share, sees what it would on GitHub. Its
+`actions/cache/usage` answers the sum of the entries it lists, or a lagging total a case sets.
 """
 
 # llmlint: ignore[e2e_not_mocked] Only GitHub's REST service is doubled, over a recorded real listing; the scripts under test run unchanged as subprocesses.
@@ -17,13 +18,12 @@ import os
 import re
 import subprocess
 import threading
-from collections import Counter
 from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from itertools import chain, repeat
 from pathlib import Path
-from typing import NamedTuple, TypedDict
+from typing import TypedDict
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -55,14 +55,6 @@ class CacheEntry(TypedDict):
     version: str
 
 
-class Answer(NamedTuple):
-    """One listing answer: the key filter it was asked, its total, the entries it held."""
-
-    key: str
-    total: int
-    ids: tuple[CacheId, ...]
-
-
 def key_filter(prefix: str) -> re.Pattern[str]:
     """GitHub's key filter, read live: a case-sensitive prefix where `_` and `%` are wildcards."""
     return re.compile(
@@ -81,14 +73,14 @@ class Github(ThreadingHTTPServer):
         self.entries = entries
         self.limit = limit
         self.reads: list[str] = []
-        self.served: Counter[CacheId] = Counter()
-        self.answers: list[Answer] = []
         self.requests_answered = 0
-        self.never_listed: set[CacheId] = set()
         self.deleted: list[CacheId] = []
         self.fail_delete: dict[CacheId, int] = {}
         self.fail_page: dict[int, int] = {}
         self.limit_status = 200
+        self.usage_status = 200
+        # GitHub's usage total, which lags the listing; None answers the listing's own sum.
+        self.usage: dict[str, object] | None = None
         self.remaining = chain(range(4000, 0, -7), repeat(0))
         self.total_count_extra = 0
 
@@ -122,6 +114,20 @@ class _Handler(BaseHTTPRequestHandler):
             if server.limit_status != 200:
                 return self._reply(server.limit_status, {"message": "refused"})
             return self._reply(200, {"max_cache_size_gb": server.limit})
+        if parsed.path == f"/repos/{REPO}/actions/cache/usage":
+            if server.usage_status != 200:
+                return self._reply(server.usage_status, {"message": "refused"})
+            return self._reply(
+                200,
+                server.usage
+                or {
+                    "full_name": REPO,
+                    "active_caches_size_in_bytes": sum(
+                        e["size_in_bytes"] for e in server.entries
+                    ),
+                    "active_caches_count": len(server.entries),
+                },
+            )
         if parsed.path != f"/repos/{REPO}/actions/caches":
             return self._reply(404, {"message": "No such route: " + self.path})
         page = int(query.get("page", ["1"])[0])
@@ -144,10 +150,7 @@ class _Handler(BaseHTTPRequestHandler):
         )
         size = int(query["per_page"][0])
         total = len(matching) + server.total_count_extra
-        matching = [e for e in matching if e["id"] not in server.never_listed]
         listed = matching[(page - 1) * size : page * size]
-        server.served.update(e["id"] for e in listed)
-        server.answers.append(Answer(prefix, total, tuple(e["id"] for e in listed)))
         self._reply(
             200,
             {
@@ -467,67 +470,241 @@ def family_of(key: str) -> str:
     return re.sub(r"(-[0-9a-f]{6,})+$", "", key)
 
 
-def expected_figure(entries: list[CacheEntry], limit: int, *families: str) -> float:
-    counted = 0
-    for e in entries:
-        named = next((f for f in families if e["key"].startswith(f)), None)
-        if named is None:
-            counted += e["size_in_bytes"]
-    for family in families:
-        members = [e for e in entries if e["key"].startswith(family)]
-        if members:
-            counted += max(members, key=lambda e: e["created_at"])["size_in_bytes"]
+RELEASE_PLZ = "v0-rust-release-plz-"
+# Onetaskgraph's listing with the Linux family's pull-request copy gone: each named family
+# then holds its two copies on main, the most a working cleanup leaves.
+TWO_COPIES = [
+    e
+    for e in RECORDED["actions_caches"]
+    if not (e["key"].startswith(LINUX) and e["ref"] != MAIN)
+]
+
+
+def older_copies(entries: list[CacheEntry], family: str) -> list[CacheEntry]:
+    members = sorted(
+        (e for e in entries if e["key"].startswith(family)),
+        key=lambda e: e["created_at"],
+        reverse=True,
+    )
+    return members[1:]
+
+
+def expected_figure(
+    usage_bytes: int, older: list[CacheEntry], limit: int = 10
+) -> float:
+    counted = usage_bytes - sum(e["size_in_bytes"] for e in older)
     return round((limit * GIB - counted) / 1_000_000_000, 3)
 
 
-def test_the_recorded_listing_measures_every_entry_on_every_page(serve, tmp_path):
-    entries = RECORDED["actions_caches"]
-    server = serve(entries)
-    done, result = headroom(server, tmp_path)
-    assert done.returncode == 0, done.stderr
-    # The figure and the detail, computed here from the listing the server answered.
-    assert result["value"] == expected_figure(entries, 10)
-    detail = result["detail"]
-    results = [e for e in entries if e["key"].startswith("nx-cache-")]
-    assert (
-        f"results: {len(results)} entries, "
-        f"{sum(e['size_in_bytes'] for e in results)} bytes" in detail
+def unrelated(count: int) -> list[CacheEntry]:
+    """Per-pull-request caches of the recorded shape: results, `bun-` and `setup-uv-`."""
+    shapes = [
+        e for e in RECORDED["actions_caches"] if not e["key"].startswith("v0-rust-")
+    ]
+    made: list[CacheEntry] = []
+    for i in range(count):
+        shape = shapes[i % len(shapes)]
+        digest = hashlib.sha256(str(i).encode()).hexdigest()
+        key = (
+            f"nx-cache-{int(digest[:16], 16)}"
+            if shape["key"].startswith("nx-cache-")
+            else f"{family_of(shape['key'])}-{digest[:8]}"
+        )
+        made.append(
+            {
+                **entry(
+                    20_000_000_000 + i,
+                    key,
+                    ref=f"refs/pull/{4000 + i % 900}/merge",
+                    size=shape["size_in_bytes"],
+                    age_minutes=i,
+                ),
+                "version": shape["version"],
+            }
+        )
+    return made
+
+
+def grown(family: str, copies: int) -> list[CacheEntry]:
+    """Pull-request copies of a family, all older than its newest recorded copy on main."""
+    newest = max(
+        (e for e in TWO_COPIES if e["key"].startswith(family)),
+        key=lambda e: e["created_at"],
     )
+    return [
+        entry(
+            30_000_000_000 + i,
+            f"{family_of(newest['key'])}-{i:08x}",
+            ref=f"refs/pull/{5000 + i}/merge",
+            size=newest["size_in_bytes"] - i,
+            age_minutes=60 + i,
+        )
+        for i in range(copies)
+    ]
+
+
+def cache_reads(server: Github) -> list[dict[str, list[str]]]:
+    return [
+        parse_qs(urlparse(r).query) for r in server.reads if "/actions/caches?" in r
+    ]
+
+
+def test_the_reads_stay_fixed_however_many_caches_the_repository_holds(serve, tmp_path):
+    families = (LINUX, RELEASE_PLZ)
+    listings = {
+        "recorded": TWO_COPIES,
+        "6,000 unrelated": [*TWO_COPIES, *unrelated(6000)],
+        "a family of 500": [*TWO_COPIES, *unrelated(6000), *grown(LINUX, 500)],
+    }
+    counts = {}
+    for name, entries in listings.items():
+        server = serve(entries)
+        done, result = headroom(server, tmp_path, *families)
+        assert done.returncode == 0, (name, done.stderr)
+        assert (result["value"] == 0) == (name == "a family of 500"), name
+        counts[name] = len(server.reads)
+        assert f"requests: {len(server.reads)};" in result["detail"]
+        reads = cache_reads(server)
+        # No second page of anything, one read per named family, and of the reads not
+        # narrowed by key only the single size-sorted page.
+        assert all(q.get("page", ["1"]) == ["1"] for q in reads), name
+        for family in families:
+            assert sum(q.get("key") == [family] for q in reads) == 1, name
+        assert [q for q in reads if "key" not in q] == [
+            {"sort": ["size_in_bytes"], "direction": ["desc"], "per_page": ["100"]}
+        ], name
+        results = [q for q in reads if q.get("key") == ["nx-cache-"]]
+        assert results == [
+            {
+                "key": ["nx-cache-"],
+                "sort": ["created_at"],
+                "direction": ["asc"],
+                "per_page": ["1"],
+            }
+        ]
+    # The storage limit, the usage, a page per family, the oldest result, the largest page.
+    assert set(counts.values()) == {2 + len(families) + 2}, counts
+
+
+def test_the_figure_is_the_usage_less_the_named_families_older_copies(serve, tmp_path):
+    entries = TWO_COPIES
+    older = [*older_copies(entries, LINUX), *older_copies(entries, RELEASE_PLZ)]
+    assert len(older) == 2 and all(e["size_in_bytes"] for e in older)
+    listed = sum(e["size_in_bytes"] for e in entries)
+    server = serve(entries)
+    # GitHub's usage ran 506 MB behind the listing while caches were being deleted.
+    lagging = listed + 506_451_599
+    server.usage = {
+        "full_name": REPO,
+        "active_caches_size_in_bytes": lagging,
+        "active_caches_count": len(entries) + 548,
+    }
+    done, result = headroom(server, tmp_path, LINUX, RELEASE_PLZ)
+    assert done.returncode == 0, done.stderr
+    assert result["value"] == expected_figure(lagging, older)
+    assert result["value"] != expected_figure(listed, older)
+    detail = result["detail"]
+    counted = lagging - sum(e["size_in_bytes"] for e in older)
+    assert (
+        f"allowance: 10737418240 bytes (max_cache_size_gb 10), 10.73741824 GB; "
+        f"counted {counted} bytes" in detail
+    )
+    assert (
+        f"usage: {lagging} bytes in {len(entries) + 548} entries, GitHub's "
+        "actions/cache/usage figure, which can lag the listing" in detail
+    )
+    for family, superseded in ((LINUX, older[0]), (RELEASE_PLZ, older[1])):
+        newest = max(
+            (e for e in entries if e["key"].startswith(family)),
+            key=lambda e: e["created_at"],
+        )
+        assert (
+            f"family {family}: newest {newest['key']}; 1 older copy, "
+            f"{superseded['size_in_bytes']} bytes, not counted" in detail
+        )
+    # The result count and the oldest result's age.
+    results = [e for e in entries if e["key"].startswith("nx-cache-")]
+    assert f"results: {len(results)} entries; oldest result age: " in detail
+    oldest = min(results, key=lambda e: e["created_at"])
+    age = re.search(r"oldest result age: (\d+)s", detail)
+    assert age
+    stamp = datetime.fromisoformat(oldest["created_at"].replace("Z", "+00:00"))
+    expected_age = (datetime.now(timezone.utc) - stamp).total_seconds()
+    assert abs(int(age.group(1)) - expected_age) < 60
+    # Non-result bytes per family among the 100 largest, older copies left out.
+    largest = sorted(entries, key=lambda e: e["size_in_bytes"], reverse=True)[:100]
+    older_ids = {e["id"] for e in older}
     non_results: dict[str, int] = {}
-    for e in entries:
-        if not e["key"].startswith("nx-cache-"):
+    for e in largest:
+        if not e["key"].startswith("nx-cache-") and e["id"] not in older_ids:
             family = family_of(e["key"])
             non_results[family] = non_results.get(family, 0) + e["size_in_bytes"]
-    for family, bytes_ in non_results.items():
-        assert f"non-result {family}: {bytes_} bytes" in detail
-    assert "allowance: 10737418240 bytes (max_cache_size_gb 10)" in detail
-    assert "oldest result age: " in detail
-    # The contract's order, and every page of it. 398 entries are four pages.
-    listing = [urlparse(r) for r in server.reads if "actions/caches" in r]
-    assert len(listing) == 4
-    query = parse_qs(listing[0].query)
-    assert (query["sort"], query["direction"]) == (["created_at"], ["desc"])
-    assert not any("cache/usage" in r for r in server.reads)
-    # The storage limit and the four pages, and the lowest counter any of the five carried.
-    assert "requests: 5;" in detail
-    assert "lowest X-RateLimit-Remaining: 3972" in detail
-
-
-def test_a_non_result_on_the_last_page_and_results_above_it_all_count(serve, tmp_path):
-    # Results fill the earlier pages; an older cache of another kind sorts to the last.
-    results = [
-        entry(i, f"nx-cache-{i}", size=1_000_000 + i, ref=MAIN, age_minutes=i)
-        for i in range(1, 251)
+    assert (
+        f"non-result bytes per family among the 100 largest of {len(entries)} entries:"
+        in detail
+    )
+    lines = [line for line in detail.splitlines() if line.startswith("non-result ")]
+    assert lines[1:] == [
+        f"non-result {family}: {bytes_} bytes"
+        for family, bytes_ in sorted(non_results.items(), key=lambda f: -f[1])
     ]
-    tiny = entry(999, "setup-uv-2-x86-pruned-0123abcd", size=777, age_minutes=999)
-    server = serve([*results, tiny])
-    done, result = headroom(server, tmp_path)
+    # An entry below the 100 largest is no longer broken down.
+    below = sorted(entries, key=lambda e: e["size_in_bytes"], reverse=True)[150]
+    assert f"non-result {family_of(below['key'])}:" not in detail
+
+
+def test_a_family_past_two_copies_reads_zero_with_a_lower_bound(serve, tmp_path):
+    copies = grown(LINUX, 500)
+    server = serve([*TWO_COPIES, *copies])
+    done, result = headroom(server, tmp_path, LINUX)
     assert done.returncode == 0, done.stderr
-    assert result["value"] == expected_figure([*results, tiny], 10)
-    assert "non-result setup-uv-2-x86-pruned: 777 bytes" in result["detail"]
-    assert "results: 250 entries" in result["detail"]
-    # Without the last page the figure would differ by that entry, so prove it was read:
-    assert any("page=3" in read for read in server.reads)
+    assert result["value"] == 0
+    family = sorted(
+        [e for e in [*TWO_COPIES, *copies] if e["key"].startswith(LINUX)],
+        key=lambda e: e["created_at"],
+        reverse=True,
+    )
+    on_page = family[1:100]
+    bound = sum(e["size_in_bytes"] for e in on_page)
+    measured = expected_figure(
+        sum(e["size_in_bytes"] for e in [*TWO_COPIES, *copies]), on_page
+    )
+    assert (
+        f"family {LINUX} holds 502 entries (total_count 502), more than the two a "
+        f"working cleanup leaves: figure 0, measured {measured}; older copies on the one "
+        f"page read, a lower bound: at least {bound} bytes" in result["detail"]
+    )
+
+
+def test_the_recorded_family_of_three_reads_zero_and_is_named(serve, tmp_path):
+    # The recorded onetaskgraph listing's Linux family: two on main, one on a pull request.
+    entries = RECORDED["actions_caches"]
+    assert len(recorded_family(LINUX)) == 3
+    done, result = headroom(serve(entries), tmp_path, LINUX)
+    assert done.returncode == 0, done.stderr
+    assert result["value"] == 0
+    older = older_copies(entries, LINUX)
+    measured = expected_figure(sum(e["size_in_bytes"] for e in entries), older)
+    assert (
+        f"family {LINUX} holds 3 entries (total_count 3), more than the two a working "
+        f"cleanup leaves: figure 0, measured {measured}; older copies "
+        f"{sum(e['size_in_bytes'] for e in older)} bytes" in result["detail"]
+    )
+
+
+def test_a_longer_named_prefix_owns_its_own_copies(serve, tmp_path):
+    # `v0-rust-test-` also matches the Linux family's keys, which count under LINUX alone.
+    linux = [
+        entry(1, f"{LINUX}Linux-x64-aa11bb22", size=2_000_000_000),
+        entry(2, f"{LINUX}Linux-x64-cc33dd44", size=3_000_000_000, age_minutes=60),
+    ]
+    macos = [entry(3, "v0-rust-test-macos-Darwin-arm64-ee55ff66", size=500)]
+    server = serve([*linux, *macos])
+    done, result = headroom(server, tmp_path, "v0-rust-test-", LINUX)
+    assert done.returncode == 0, done.stderr
+    assert result["value"] == expected_figure(2_000_000_500 + 3_000_000_000, [linux[1]])
+    assert "family v0-rust-test-: newest v0-rust-test-macos-" in result["detail"]
+    assert "holds" not in result["detail"]
 
 
 def test_an_allowance_of_10_is_10_737_gigabytes_before_anything_is_subtracted(
@@ -536,7 +713,7 @@ def test_an_allowance_of_10_is_10_737_gigabytes_before_anything_is_subtracted(
     done, result = headroom(serve([]), tmp_path)
     assert done.returncode == 0, done.stderr
     assert result["value"] == 10.737
-    assert "results: 0 entries, 0 bytes; oldest result age: n/a" in result["detail"]
+    assert "results: 0 entries; oldest result age: n/a" in result["detail"]
 
 
 def test_a_different_allowance_scales_in_gib(serve, tmp_path):
@@ -577,25 +754,42 @@ def test_a_named_familys_older_copy_leaves_the_figure_and_reaches_the_detail(
     assert "older copy" not in unnamed["detail"]
 
 
-def test_a_named_family_with_three_entries_reads_zero_and_is_named(serve, tmp_path):
-    # The recorded onetaskgraph listing's Linux family: two on main, one on a pull request.
-    entries = RECORDED["actions_caches"]
-    family = recorded_family(LINUX)
-    assert len(family) == 3
-    done, result = headroom(serve(entries), tmp_path, LINUX)
-    assert done.returncode == 0, done.stderr
-    assert result["value"] == 0
-    assert f"family {LINUX} holds 3 entries" in result["detail"]
-    assert f"measured {expected_figure(entries, 10, LINUX)}" in result["detail"]
-
-
 @pytest.mark.parametrize("status", [403, 429, 500])
-def test_a_listing_that_fails_partway_writes_no_figure(serve, tmp_path, status):
-    server = serve(RECORDED["actions_caches"])
-    server.fail_page[3] = status
+def test_a_refused_usage_read_writes_no_figure(serve, tmp_path, status):
+    server = serve(TWO_COPIES)
+    server.usage_status = status
+    done, result = headroom(server, tmp_path, LINUX)
+    assert done.returncode == 1
+    assert result is None
+    assert f"GET actions/cache/usage answered HTTP {status}" in done.stderr
+
+
+@pytest.mark.parametrize(
+    "usage",
+    [
+        {"active_caches_count": 3},
+        {"active_caches_size_in_bytes": "6694411595", "active_caches_count": 3},
+        {"active_caches_size_in_bytes": 6694411595, "active_caches_count": -1},
+    ],
+    ids=["no-bytes", "bytes-as-text", "negative-count"],
+)
+def test_a_malformed_usage_writes_no_figure(serve, tmp_path, usage):
+    server = serve(TWO_COPIES)
+    server.usage = usage
     done, result = headroom(server, tmp_path)
     assert done.returncode == 1
     assert result is None
+    assert "cache usage carries no active_caches_size_in_bytes" in done.stderr
+
+
+@pytest.mark.parametrize("status", [403, 429, 500])
+def test_a_refused_listing_read_writes_no_figure(serve, tmp_path, status):
+    server = serve(TWO_COPIES)
+    server.fail_page[1] = status
+    done, result = headroom(server, tmp_path, LINUX)
+    assert done.returncode == 1
+    assert result is None
+    assert f"key={LINUX}&sort=created_at" in done.stderr
     assert f"HTTP {status}" in done.stderr
 
 
@@ -614,44 +808,53 @@ def test_a_malformed_entry_writes_no_figure(serve, tmp_path, malformed):
     assert "malformed entry" in done.stderr
 
 
+def test_a_family_page_short_of_its_own_total_writes_no_figure(serve, tmp_path):
+    server = serve([entry(1, f"{LINUX}Linux-x64-aa11bb22")])
+    server.total_count_extra = 1
+    done, result = headroom(server, tmp_path, LINUX)
+    assert done.returncode == 1
+    assert result is None
+    assert f"family {LINUX} is incomplete: 1 of 2 entries read" in done.stderr
+
+
 def test_a_storage_limit_answered_403_uses_the_stated_allowance_and_says_so(
     serve, tmp_path
 ):
-    entries = RECORDED["actions_caches"]
+    entries = TWO_COPIES
     # The double's own limit differs, so only the stated allowance can give this figure.
     server = serve(entries, limit=25)
     server.limit_status = 403
-    done, result = headroom(server, tmp_path)
+    done, result = headroom(server, tmp_path, LINUX)
     assert done.returncode == 0, done.stderr
-    assert result["value"] == expected_figure(entries, 10)
+    usage = sum(e["size_in_bytes"] for e in entries)
+    assert result["value"] == expected_figure(usage, older_copies(entries, LINUX))
     detail = result["detail"]
     assert (
         "allowance: 10737418240 bytes (GitHub's stated 10 GiB allowance; "
         "actions/cache/storage-limit answered HTTP 403), 10.73741824 GB" in detail
     )
     assert "max_cache_size_gb" not in detail
-    # The refused read and the four pages.
     assert "requests: 5;" in detail
 
 
-def test_a_storage_limit_403_followed_by_a_refused_listing_writes_no_figure(
+def test_a_storage_limit_403_followed_by_a_refused_usage_read_writes_no_figure(
     serve, tmp_path
 ):
-    # A rate-limited token is answered 403 on both, and the listing still has to be read.
-    server = serve(RECORDED["actions_caches"])
+    # A rate-limited token is answered 403 on both, and the usage still has to be read.
+    server = serve(TWO_COPIES)
     server.limit_status = 403
-    server.fail_page[1] = 403
+    server.usage_status = 403
     done, result = headroom(server, tmp_path)
     assert done.returncode == 1
     assert result is None
-    assert "actions/caches?sort=created_at" in done.stderr
+    assert "actions/cache/usage answered HTTP 403" in done.stderr
 
 
 @pytest.mark.parametrize("status", [401, 404, 429, 500])
 def test_a_storage_limit_failing_any_other_way_writes_no_figure(
     serve, tmp_path, status
 ):
-    server = serve(RECORDED["actions_caches"])
+    server = serve(TWO_COPIES)
     server.limit_status = status
     done, result = headroom(server, tmp_path)
     assert done.returncode == 1
@@ -665,155 +868,6 @@ def test_a_storage_limit_with_no_figure_writes_no_figure(serve, tmp_path):
     assert done.returncode == 1
     assert result is None
     assert "storage limit carries no max_cache_size_gb" in done.stderr
-
-
-# 280 is the size of the listing the headroom refused at 279 of 280; 200 ends on a full page.
-@pytest.mark.parametrize("count", [280, 200])
-def test_entries_of_one_size_across_pages_are_each_read_exactly_once(
-    serve, tmp_path, count
-):
-    entries = [
-        entry(i, f"nx-cache-{i:04x}", size=583, age_minutes=i)
-        for i in range(1, count + 1)
-    ]
-    server = serve(entries)
-    done, result = headroom(server, tmp_path)
-    assert done.returncode == 0, done.stderr
-    assert server.served == Counter(e["id"] for e in entries)
-    assert result["value"] == expected_figure(entries, 10)
-    assert f"results: {count} entries, {count * 583} bytes" in result["detail"]
-
-
-def tied(entry_id: CacheId, key: str, ref: str = MAIN) -> CacheEntry:
-    """An entry sharing its size and creation timestamp with every other `tied` entry."""
-    return entry(entry_id, key, ref=ref, size=583)
-
-
-def whole_answers(server: Github) -> list[Answer]:
-    """The answers holding all they matched, in one response no page order can disturb."""
-    return [a for a in server.answers if a.total == len(a.ids)]
-
-
-@pytest.mark.parametrize("count", [280, 200])
-def test_entries_sharing_size_and_creation_time_across_pages_all_count_once(
-    serve, tmp_path, count
-):
-    entries = [tied(i, f"nx-cache-{i:04x}") for i in range(1, count + 1)]
-    server = serve(entries)
-    done, result = headroom(server, tmp_path)
-    assert done.returncode == 0, done.stderr
-    assert result["value"] == expected_figure(entries, 10)
-    assert f"results: {count} entries, {count * 583} bytes" in result["detail"]
-    # Each entry came in exactly one whole answer, and each repeat is a discarded partial one.
-    held = Counter(i for a in whole_answers(server) for i in a.ids)
-    assert held == Counter(e["id"] for e in entries)
-
-
-@pytest.mark.parametrize("key", ["zz-hidden", "%-hidden", "é-hidden"])
-def test_a_key_no_answer_happens_to_show_is_found_by_naming_its_first_character(
-    serve, tmp_path, key
-):
-    # Older than every tie, so no answer over the whole listing reaches it.
-    hidden = entry(999, key, size=583, age_minutes=60)
-    entries = [tied(i, f"nx-cache-{i:04x}") for i in range(1, 281)] + [hidden]
-    server = serve(entries)
-    done, result = headroom(server, tmp_path)
-    assert done.returncode == 0, done.stderr
-    assert result["value"] == expected_figure(entries, 10)
-    assert f"non-result {key}: 583 bytes" in result["detail"]
-
-
-def test_a_wildcard_in_a_key_loses_nothing_and_counts_nothing_twice(serve, tmp_path):
-    # `_` matches any one character on GitHub, so `nx_a` also answers for `nxba`.
-    # `%` matches any run, so `nx%` answers for all of them and narrows nothing by itself.
-    entries = [
-        tied(i, f"{stem}-{i:04x}")
-        for stem, ids in (
-            ("nx_a", range(1, 121)),
-            ("nxba", range(121, 241)),
-            ("nx%c", range(241, 361)),
-        )
-        for i in ids
-    ]
-    done, result = headroom(serve(entries), tmp_path)
-    assert done.returncode == 0, done.stderr
-    assert result["value"] == expected_figure(entries, 10)
-    for e in entries:
-        assert f"non-result {e['key']}: 583 bytes\n" in result["detail"]
-
-
-def test_a_key_that_is_a_prefix_of_many_others_still_counts(serve, tmp_path):
-    entries = [tied(1, "nx-cache-")] + [
-        tied(i, f"nx-cache-{i:04x}") for i in range(2, 282)
-    ]
-    done, result = headroom(serve(entries), tmp_path)
-    assert done.returncode == 0, done.stderr
-    assert result["value"] == expected_figure(entries, 10)
-    assert "results: 281 entries" in result["detail"]
-
-
-def test_one_key_on_many_refs_counts_every_copy_the_rereads_show(serve, tmp_path):
-    # No prefix divides these. Rereading shows them because this double's order moves.
-    entries = [
-        tied(i, "nx-cache-shared", ref=f"refs/pull/{i}/merge") for i in range(1, 121)
-    ]
-    done, result = headroom(serve(entries), tmp_path)
-    assert done.returncode == 0, done.stderr
-    assert result["value"] == expected_figure(entries, 10)
-    assert "results: 120 entries" in result["detail"]
-
-
-def test_one_key_on_many_refs_with_a_copy_never_shown_writes_no_figure(serve, tmp_path):
-    # GitHub promises no moving order, so this is the case the API cannot resolve: refused.
-    entries = [
-        tied(i, "nx-cache-shared", ref=f"refs/pull/{i}/merge") for i in range(1, 121)
-    ]
-    server = serve(entries)
-    server.never_listed.add(7)
-    done, result = headroom(server, tmp_path)
-    assert done.returncode == 1
-    assert result is None
-    assert "listing is incomplete: 119 of 120 entries read" in done.stderr
-
-
-def test_a_listing_needing_more_reads_than_the_guard_allows_writes_no_figure(
-    serve, tmp_path
-):
-    # Each long key stem costs one read per character to narrow, and GitHub allows 512.
-    entries = [
-        tied(i, f"nx-cache-{stem * 400}-{i:04x}")
-        for stem, ids in (
-            ("a", range(1, 102)),
-            ("b", range(102, 203)),
-            ("c", range(203, 304)),
-        )
-        for i in ids
-    ]
-    server = serve(entries)
-    done, result = headroom(server, tmp_path)
-    assert done.returncode == 1
-    assert result is None
-    assert "listing is incomplete: over 900 reads" in done.stderr
-    # The four plain pages that came up short, then the prefix read's whole allowance.
-    assert len(server.answers) == 4 + 900
-
-
-def test_a_prefix_answer_short_of_its_own_total_writes_no_figure(serve, tmp_path):
-    server = serve([tied(i, f"nx-cache-{i:04x}") for i in range(1, 281)])
-    server.total_count_extra = 1
-    done, result = headroom(server, tmp_path)
-    assert done.returncode == 1
-    assert result is None
-    assert "listing is incomplete" in done.stderr
-
-
-def test_a_listing_shorter_than_its_total_writes_no_figure(serve, tmp_path):
-    server = serve(RECORDED["actions_caches"])
-    server.total_count_extra = 5
-    done, result = headroom(server, tmp_path)
-    assert done.returncode == 1
-    assert result is None
-    assert "listing is incomplete" in done.stderr
 
 
 @pytest.mark.parametrize(
