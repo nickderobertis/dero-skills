@@ -1,7 +1,7 @@
 // Copied from dero-skills' create-repo skill; edit only the source.
 // source: github.com/nickderobertis/dero-skills/skills/bootstrap/create-repo/assets/ci/nx-remote-cache.mjs
-// version: 12
-// sha256: f28fbbbe9980cae5213dfd4166562dfc254c46d358e5cb27b4728049c44581c2
+// version: 13
+// sha256: 582a7cc5bdb712cb1606e9339817a31f87bbdd3fceb074b667c3c66c100be8b8
 import {
   appendFileSync,
   readFileSync,
@@ -2026,9 +2026,9 @@ async function cacheUse(opts) {
 const GIB = 1073741824;
 const GIGABYTE = 1000000000;
 // GitHub's stated allowance, for a token the storage-limit read refuses: `actions: read`
-// reads the listing but not the limit, and that is every pull request's `budgets` job.
+// reads the listing and usage but not the limit, and that is every pull request's `budgets` job.
 const STATED_ALLOWANCE_GIB = 10;
-const RESULT_KEY = /^nx-cache-/;
+const RESULT_PREFIX = 'nx-cache-';
 // The key's trailing hex segments are rust-cache's environment and lockfile hashes.
 const familyOf = (key) => key.replace(/(-[0-9a-f]{6,})+$/, '');
 
@@ -2061,7 +2061,7 @@ function headroomClient(repo) {
 }
 
 // The allowance and where it came from. Only a 403 falls back: a rate-limited 403 also
-// refuses the listing read next, and that still writes no figure.
+// refuses the usage read next, and that still writes no figure.
 async function storageAllowance({ read }) {
   const path = 'actions/cache/storage-limit';
   const answer = await read(path);
@@ -2085,25 +2085,14 @@ async function storageAllowance({ read }) {
 }
 
 const LISTING_PAGE = 100;
-const LISTING_READS = 900;
-// The characters to probe a prefix with: printable ASCII less `%`, which also matches nothing
-// and so never narrows. `_` matches any one character, reaching a `%` or non-ASCII key.
-const KEY_CHARACTERS = Array.from({ length: 95 }, (_, at) =>
-  String.fromCharCode(32 + at),
-).filter((character) => character !== '%');
 
-async function readListing(get, { key, sort = 'created_at', direction = 'desc', page = 1 }) {
-  const query = new URLSearchParams({
-    sort,
-    direction,
-    per_page: String(LISTING_PAGE),
-    page: String(page),
-  });
-  if (key) query.set('key', key);
-  const doc = await get(`actions/caches?${query}`);
+// One page and never a second, so the reads stay fixed whatever the listing holds.
+async function readListing(get, { perPage = LISTING_PAGE, ...query }) {
+  const path = `actions/caches?${new URLSearchParams({ ...query, per_page: String(perPage) })}`;
+  const doc = await get(path);
   check(
     Array.isArray(doc.actions_caches) && Number.isSafeInteger(doc.total_count),
-    `listing page ${page} is malformed`,
+    `GET ${path} is malformed`,
   );
   for (const entry of doc.actions_caches)
     check(
@@ -2111,96 +2100,53 @@ async function readListing(get, { key, sort = 'created_at', direction = 'desc', 
         typeof entry.key === 'string' &&
         Number.isSafeInteger(entry.size_in_bytes) &&
         Number.isFinite(Date.parse(entry.created_at)),
-      `listing page ${page} holds a malformed entry`,
+      `GET ${path} holds a malformed entry`,
     );
   return doc;
 }
 
-// The whole listing with no page offset, for when pages reordered ties. GitHub offers no sort
-// on a unique field, so no paged order is total, but `key` narrows by prefix: narrowed until
-// an answer holds its whole total, that one response cannot repeat or omit an entry. `_` and
-// `%` in a key are wildcards to GitHub, so a prefix can over-match; entries count by id.
-async function listByKeyPrefix(get) {
-  const entries = new Map();
-  const nodes = new Map();
-  let reads = 0;
-  const read = async (options) => {
-    reads++;
-    check(reads <= LISTING_READS, `listing is incomplete: over ${LISTING_READS} reads`);
-    const doc = await readListing(get, options);
-    for (const entry of doc.actions_caches) entries.set(entry.id, entry);
-    return doc;
-  };
-  const nextCharacters = (doc, prefix) => {
-    const at = [...prefix].length;
-    return doc.actions_caches
-      .map((entry) => [...entry.key][at])
-      .filter((character) => character !== undefined)
-      .map((character) => prefix + character);
-  };
-  const descend = async (start) => {
-    const pending = [start];
-    while (pending.length) {
-      const prefix = pending.pop();
-      if (nodes.has(prefix)) continue;
-      const doc = await read({ key: prefix });
-      const total = doc.total_count;
-      nodes.set(prefix, total);
-      if (total > LISTING_PAGE) pending.push(...nextCharacters(doc, prefix));
-      else
-        check(
-          doc.actions_caches.length === total,
-          `listing is incomplete: ${doc.actions_caches.length} of ${total} entries read under key ${prefix || '(all)'}`,
-        );
-    }
-  };
-  // Whether a split prefix still holds entries no narrower prefix or seen entry accounts for.
-  const unaccounted = (prefix) => {
-    if (prefix.includes('%')) return false;
-    const length = [...prefix].length;
-    let held = [...entries.values()].filter((entry) => entry.key === prefix).length;
-    for (const [other, total] of nodes)
-      if (other.startsWith(prefix) && [...other].length === length + 1) held += total;
-    return nodes.get(prefix) > LISTING_PAGE && held < nodes.get(prefix);
-  };
-  await descend('');
-  const complete = () => entries.size >= nodes.get('');
-  // A later key an answer never showed: name each character. The Map's iteration takes in
-  // the prefixes this adds.
-  for (const prefix of nodes.keys()) {
-    if (complete()) break;
-    if (!unaccounted(prefix)) continue;
-    for (const character of KEY_CHARACTERS) await descend(prefix + character);
-  }
-  // What is left is one key held by many refs, which no prefix divides: it can only be seen.
-  for (const prefix of [...nodes.keys()]) {
-    for (const sort of ['created_at', 'last_accessed_at', 'size_in_bytes'])
-      for (const direction of ['desc', 'asc'])
-        for (let page = 1; page <= Math.ceil(nodes.get(prefix) / LISTING_PAGE); page++) {
-          if (complete() || !unaccounted(prefix)) break;
-          await read({ key: prefix, sort, direction, page });
-        }
-  }
+// GitHub's own total, read in one request whatever the listing holds. It can lag the listing
+// (measured 506 MB behind during deletions, up to 715 MB recorded): a report-only figure
+// takes that over reads that grow with the cache count.
+async function cacheUsage(get) {
+  const usage = await get('actions/cache/usage');
   check(
-    complete(),
-    `listing is incomplete: ${entries.size} of ${nodes.get('')} entries read`,
+    Number.isSafeInteger(usage.active_caches_size_in_bytes) &&
+      usage.active_caches_size_in_bytes >= 0 &&
+      Number.isSafeInteger(usage.active_caches_count) &&
+      usage.active_caches_count >= 0,
+    'cache usage carries no active_caches_size_in_bytes and active_caches_count',
   );
-  return [...entries.values()];
+  return { bytes: usage.active_caches_size_in_bytes, count: usage.active_caches_count };
 }
 
-// Every entry of the listing, or a thrown reason: a page not read is entries of any kind
-// not counted, and a figure over the rest would be wrong. Pages run by created_at, which
-// never changes and carries microseconds, so they usually complete in the fewest reads.
-// Sizes tie, and GitHub reorders ties between pages; last_accessed_at moves as runs read.
-async function listAllCaches(get) {
-  const entries = new Map();
-  for (let page = 1; page <= 1000; page++) {
-    const doc = await readListing(get, { page });
-    for (const entry of doc.actions_caches) entries.set(entry.id, entry);
-    if (doc.actions_caches.length < LISTING_PAGE)
-      return entries.size >= doc.total_count ? [...entries.values()] : listByKeyPrefix(get);
-  }
-  throw new Error('listing exceeds 1000 pages');
+// One page per named family: past a `total_count` of two the family is overfull and the
+// figure is 0 whatever the rest holds. `_` and `%` are wildcards to GitHub's key filter, and
+// a longer named prefix owns its own entries, so whose older copies are whose is decided here.
+async function familyCopies(get, prefix, families) {
+  const doc = await readListing(get, { key: prefix, sort: 'created_at', direction: 'desc' });
+  const longer = families.filter(
+    (other) => other.length > prefix.length && other.startsWith(prefix),
+  );
+  const [newest, ...older] = doc.actions_caches
+    .filter(
+      (entry) =>
+        entry.key.startsWith(prefix) && !longer.some((other) => entry.key.startsWith(other)),
+    )
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id);
+  const whole = doc.actions_caches.length >= doc.total_count;
+  check(
+    whole || doc.total_count > 2,
+    `family ${prefix} is incomplete: ${doc.actions_caches.length} of ${doc.total_count} entries read`,
+  );
+  return {
+    prefix,
+    newest,
+    older,
+    whole,
+    total: doc.total_count,
+    olderBytes: older.reduce((sum, entry) => sum + entry.size_in_bytes, 0),
+  };
 }
 
 async function cacheHeadroom(args) {
@@ -2217,56 +2163,47 @@ async function cacheHeadroom(args) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo ?? ''))
     usage('--repo must be OWNER/NAME, or set GITHUB_REPOSITORY');
   const client = headroomClient(repo);
-  const { seen } = client;
+  const { seen, get } = client;
   const limit = await storageAllowance(client);
-  const entries = await listAllCaches(client.get);
+  const total = await cacheUsage(get);
+  const named = [];
+  for (const prefix of new Set(families)) named.push(await familyCopies(get, prefix, families));
+  const results = await readListing(get, {
+    key: RESULT_PREFIX,
+    sort: 'created_at',
+    direction: 'asc',
+    perPage: 1,
+  });
+  const largest = await readListing(get, { sort: 'size_in_bytes', direction: 'desc' });
   const allowance = limit.gib * GIB;
-  // An entry a longer prefix also names belongs to that one.
-  const named = new Map(families.map((prefix) => [prefix, []]));
-  const byLength = [...named.keys()].sort((a, b) => b.length - a.length);
-  const others = [];
-  for (const entry of entries) {
-    const prefix = byLength.find((name) => entry.key.startsWith(name));
-    (prefix === undefined ? others : named.get(prefix)).push(entry);
-  }
-  const counted = [...others];
-  const familyLines = [];
-  const overfull = [];
-  for (const [prefix, members] of named) {
-    const [newest, ...older] = [...members].sort(
-      (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id,
-    );
-    if (newest) counted.push(newest);
-    const olderBytes = older.reduce((sum, entry) => sum + entry.size_in_bytes, 0);
-    familyLines.push(
-      `family ${prefix}: newest ${newest?.key ?? 'none'}; ${older.length} older ${older.length === 1 ? 'copy' : 'copies'}, ${olderBytes} bytes, not counted`,
-    );
-    if (members.length > 2) overfull.push([prefix, members.length]);
-  }
-  const results = entries.filter((entry) => RESULT_KEY.test(entry.key));
-  const resultBytes = results.reduce((sum, entry) => sum + entry.size_in_bytes, 0);
+  const olderIds = new Set(named.flatMap((family) => family.older.map((entry) => entry.id)));
+  const olderBytes = named.reduce((sum, family) => sum + family.olderBytes, 0);
+  const used = total.bytes - olderBytes;
   const nonResults = new Map();
-  for (const entry of counted.filter((entry) => !RESULT_KEY.test(entry.key))) {
+  for (const entry of largest.actions_caches) {
+    if (entry.key.startsWith(RESULT_PREFIX) || olderIds.has(entry.id)) continue;
     const family = familyOf(entry.key);
     nonResults.set(family, (nonResults.get(family) ?? 0) + entry.size_in_bytes);
   }
-  const used = counted.reduce((sum, entry) => sum + entry.size_in_bytes, 0);
-  const oldest = results.reduce(
-    (at, entry) => Math.min(at, Date.parse(entry.created_at)),
-    Infinity,
-  );
+  const overfull = named.filter((family) => family.total > 2);
+  const oldest = results.actions_caches[0];
   const measured = Math.round(((allowance - used) / GIGABYTE) * 1000) / 1000;
   const detail = [
-    `allowance: ${allowance} bytes (${limit.source}), ${allowance / GIGABYTE} GB; counted ${used} bytes`,
+    `allowance: ${allowance} bytes (${limit.source}), ${allowance / GIGABYTE} GB; counted ${used} bytes, the usage less the named families' older copies`,
+    `usage: ${total.bytes} bytes in ${total.count} entries, GitHub's actions/cache/usage figure, which can lag the listing`,
+    `non-result bytes per family among the ${largest.actions_caches.length} largest of ${largest.total_count} entries:`,
     ...[...nonResults]
       .sort((a, b) => b[1] - a[1])
       .map(([family, bytes]) => `non-result ${family}: ${bytes} bytes`),
-    ...familyLines,
-    ...overfull.map(
-      ([prefix, count]) =>
-        `family ${prefix} holds ${count} entries, more than the two a working cleanup leaves: figure 0, measured ${measured}`,
+    ...named.map(
+      (family) =>
+        `family ${family.prefix}: newest ${family.newest?.key ?? 'none'}; ${family.older.length} older ${family.older.length === 1 ? 'copy' : 'copies'}, ${family.olderBytes} bytes, not counted`,
     ),
-    `results: ${results.length} entries, ${resultBytes} bytes; oldest result age: ${results.length ? `${Math.max(0, Math.round((Date.now() - oldest) / 1000))}s` : 'n/a'}`,
+    ...overfull.map(
+      (family) =>
+        `family ${family.prefix} holds ${family.total} entries by total_count, more than the two a working cleanup leaves: figure 0, measured ${measured}; older copies ${family.whole ? '' : `on the one page read, a lower bound: at least `}${family.olderBytes} bytes`,
+    ),
+    `results: ${results.total_count} entries; oldest result age: ${oldest ? `${Math.max(0, Math.round((Date.now() - Date.parse(oldest.created_at)) / 1000))}s` : 'n/a'}`,
     `requests: ${seen.requests}; lowest X-RateLimit-Remaining: ${seen.lowest ?? 'not reported'}`,
   ].join('\n');
   check(env.ONEBUDGETSPEC_RESULT, 'ONEBUDGETSPEC_RESULT is unset');
