@@ -5,7 +5,8 @@ HTTP server standing in for GitHub at its REST boundary and replaying a recorded
 (`external/fixtures/cache-listings/`). Keys are matched by prefix, pages cut by `per_page` and
 entries tied on the sort key reordered between pages, as GitHub does, so a script that reads
 one page less, or pages by a key entries share, sees what it would on GitHub. Its
-`actions/cache/usage` answers the sum of the entries it lists, or a lagging total a case sets.
+`actions/cache/usage` answers, in the fields of a recorded real answer, the sum of the entries
+it lists or a lagging total a case sets.
 """
 
 # llmlint: ignore[e2e_not_mocked] Only GitHub's REST service is doubled, over a recorded real listing; the scripts under test run unchanged as subprocesses.
@@ -31,9 +32,9 @@ import pytest
 SKILL = Path(__file__).resolve().parents[2]
 PRUNE = SKILL / "assets/ci/actions-cache-prune.mjs"
 FIGURES = SKILL / "assets/budgets/actions-budget-figures.sh"
-RECORDED = json.loads(
-    (SKILL / "tests/external/fixtures/cache-listings/onetaskgraph.json").read_text()
-)
+LISTINGS = SKILL / "tests/external/fixtures/cache-listings"
+RECORDED = json.loads((LISTINGS / "onetaskgraph.json").read_text())
+RECORDED_USAGE = json.loads((LISTINGS / "onetaskgraph-usage.json").read_text())
 REPO = "example/project"
 MAIN = "refs/heads/main"
 GIB = 1_073_741_824
@@ -53,6 +54,14 @@ class CacheEntry(TypedDict):
     created_at: str
     last_accessed_at: str
     version: str
+
+
+class CacheUsage(TypedDict):
+    """GitHub's `actions/cache/usage` answer, as `onetaskgraph-usage.json` recorded it."""
+
+    full_name: str
+    active_caches_size_in_bytes: int
+    active_caches_count: int
 
 
 def key_filter(prefix: str) -> re.Pattern[str]:
@@ -80,7 +89,11 @@ class Github(ThreadingHTTPServer):
         self.limit_status = 200
         self.usage_status = 200
         # GitHub's usage total, which lags the listing; None answers the listing's own sum.
-        self.usage: dict[str, object] | None = None
+        self.usage: CacheUsage | None = None
+        # A body that is not GitHub's answer at all, for the malformed-response cases.
+        self.usage_malformed: object = None
+        # A listing read refused by its (key, sort, direction), whatever page it asks for.
+        self.fail_listing: dict[tuple[str, str, str], int] = {}
         self.remaining = chain(range(4000, 0, -7), repeat(0))
         self.total_count_extra = 0
 
@@ -117,23 +130,18 @@ class _Handler(BaseHTTPRequestHandler):
         if parsed.path == f"/repos/{REPO}/actions/cache/usage":
             if server.usage_status != 200:
                 return self._reply(server.usage_status, {"message": "refused"})
-            return self._reply(
-                200,
-                server.usage
-                or {
-                    "full_name": REPO,
-                    "active_caches_size_in_bytes": sum(
-                        e["size_in_bytes"] for e in server.entries
-                    ),
-                    "active_caches_count": len(server.entries),
-                },
-            )
+            if server.usage_malformed is not None:
+                return self._reply(200, server.usage_malformed)
+            return self._reply(200, server.usage or usage_of(server.entries))
         if parsed.path != f"/repos/{REPO}/actions/caches":
             return self._reply(404, {"message": "No such route: " + self.path})
         page = int(query.get("page", ["1"])[0])
         if page in server.fail_page:
             return self._reply(server.fail_page[page], {"message": "refused"})
         prefix = query.get("key", [""])[0]
+        refused = (prefix, query["sort"][0], query["direction"][0])
+        if refused in server.fail_listing:
+            return self._reply(server.fail_listing[refused], {"message": "refused"})
         pattern = key_filter(prefix)
         matching = [e for e in server.entries if pattern.match(str(e["key"]))]
         sort = query["sort"][0]
@@ -169,6 +177,18 @@ class _Handler(BaseHTTPRequestHandler):
         server.deleted.append(entry_id)
         server.entries[:] = [e for e in server.entries if e["id"] != entry_id]
         self._reply(204)
+
+
+def usage_of(entries: list[CacheEntry], lag_bytes: int = 0, lag_count: int = 0):
+    """The recorded usage answer, its figures set to the entries' sum plus a lag."""
+    answer: CacheUsage = {
+        **RECORDED_USAGE["response"],
+        "full_name": REPO,
+        "active_caches_size_in_bytes": sum(e["size_in_bytes"] for e in entries)
+        + lag_bytes,
+        "active_caches_count": len(entries) + lag_count,
+    }
+    return answer
 
 
 @pytest.fixture
@@ -594,11 +614,7 @@ def test_the_figure_is_the_usage_less_the_named_families_older_copies(serve, tmp
     server = serve(entries)
     # GitHub's usage ran 506 MB behind the listing while caches were being deleted.
     lagging = listed + 506_451_599
-    server.usage = {
-        "full_name": REPO,
-        "active_caches_size_in_bytes": lagging,
-        "active_caches_count": len(entries) + 548,
-    }
+    server.usage = usage_of(entries, lag_bytes=506_451_599, lag_count=548)
     done, result = headroom(server, tmp_path, LINUX, RELEASE_PLZ)
     assert done.returncode == 0, done.stderr
     assert result["value"] == expected_figure(lagging, older)
@@ -789,7 +805,7 @@ def test_a_refused_usage_read_writes_no_figure(serve, tmp_path, status):
 )
 def test_a_malformed_usage_writes_no_figure(serve, tmp_path, usage):
     server = serve(TWO_COPIES)
-    server.usage = usage
+    server.usage_malformed = usage
     done, result = headroom(server, tmp_path)
     assert done.returncode == 1
     assert result is None
@@ -805,6 +821,79 @@ def test_a_refused_listing_read_writes_no_figure(serve, tmp_path, status):
     assert result is None
     assert f"key={LINUX}&sort=created_at" in done.stderr
     assert f"HTTP {status}" in done.stderr
+
+
+@pytest.mark.parametrize(
+    ("refused", "path"),
+    [
+        (
+            ("nx-cache-", "created_at", "asc"),
+            "actions/caches?key=nx-cache-&sort=created_at&direction=asc&per_page=1",
+        ),
+        (
+            ("", "size_in_bytes", "desc"),
+            "actions/caches?sort=size_in_bytes&direction=desc&per_page=100",
+        ),
+    ],
+    ids=["oldest-result", "largest-entries"],
+)
+def test_a_refused_read_after_the_family_reads_writes_no_figure(
+    serve, tmp_path, refused, path
+):
+    # Every read before it answered, so only this one read leaves the figure unwritten.
+    server = serve(TWO_COPIES)
+    server.fail_listing[refused] = 500
+    done, result = headroom(server, tmp_path, LINUX, RELEASE_PLZ)
+    assert done.returncode == 1
+    assert result is None
+    assert f"GET {path} answered HTTP 500" in done.stderr
+    keys = [q.get("key") for q in cache_reads(server)]
+    assert [LINUX] in keys and [RELEASE_PLZ] in keys
+    assert any("/actions/cache/usage" in r for r in server.reads)
+
+
+@pytest.mark.parametrize("prefix", ["v0-rust-a_b-", "v0-rust-a%b-"])
+def test_a_wildcard_in_a_named_family_keeps_only_its_literal_entries(
+    serve, tmp_path, prefix
+):
+    # GitHub's filter reads `_` as any one character and `%` as any run, so the family's page
+    # also holds a newer key that only matches the wildcard. It is not the family's copy.
+    own = entry(1, f"{prefix}Linux-x64-aa11bb22", size=3_000_000_000, age_minutes=60)
+    stranger = entry(2, "v0-rust-axb-Linux-x64-cc33dd44", size=2_000_000_000)
+    server = serve([own, stranger])
+    done, result = headroom(server, tmp_path, prefix)
+    assert done.returncode == 0, done.stderr
+    family = [q for q in cache_reads(server) if q.get("key") == [prefix]]
+    assert len(family) == 1
+    # Nothing is the family's older copy, so the usage counts in full.
+    assert result["value"] == expected_figure(5_000_000_000, [])
+    assert (
+        f"family {prefix}: newest {own['key']}; 0 older copies, 0 bytes, not counted"
+        in result["detail"]
+    )
+
+
+def test_the_double_answers_usage_in_the_recorded_fields(serve, tmp_path):
+    # One source for the usage contract: the double's answer has the recording's fields and
+    # types, and the recorded answer itself is read as the usage total.
+    recorded = RECORDED_USAGE["response"]
+    assert RECORDED_USAGE["endpoint"] == "GET /repos/{r}/actions/cache/usage"
+    assert set(recorded) == set(CacheUsage.__annotations__)
+    served = usage_of(TWO_COPIES)
+    assert {k: type(v) for k, v in served.items()} == {
+        k: type(v) for k, v in recorded.items()
+    }
+    server = serve(TWO_COPIES)
+    server.usage = recorded
+    done, result = headroom(server, tmp_path)
+    assert done.returncode == 0, done.stderr
+    assert result["value"] == expected_figure(
+        recorded["active_caches_size_in_bytes"], []
+    )
+    assert (
+        f"usage: {recorded['active_caches_size_in_bytes']} bytes in "
+        f"{recorded['active_caches_count']} entries" in result["detail"]
+    )
 
 
 @pytest.mark.parametrize(

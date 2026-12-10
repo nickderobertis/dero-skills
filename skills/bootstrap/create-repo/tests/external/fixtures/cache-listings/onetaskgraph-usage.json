@@ -1,0 +1,10 @@
+{
+  "repository": "nickderobertis/onetaskgraph",
+  "recorded_at": "2026-12-10T01:25:13Z",
+  "endpoint": "GET /repos/{r}/actions/cache/usage",
+  "response": {
+    "full_name": "nickderobertis/onetaskgraph",
+    "active_caches_size_in_bytes": 4563362570,
+    "active_caches_count": 2381
+  }
+}
