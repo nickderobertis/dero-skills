@@ -536,11 +536,12 @@ scripts/actions-budget-figures.sh cache-headroom [--family PREFIX]... [--repo OW
   pull-request `budgets` job and the release tail does, is answered 403 on the storage
   limit, so a 403 there uses GitHub's stated 10 GiB (10,737,418,240 bytes). A family
   `--family` names counts only its newest entry, its older copies' bytes going to the
-  detail. A named family holding more than two copies reads 0, because two is the most a
-  working cleanup leaves: counted by its page's `total_count`, or by the keys it owns when
-  that page holds them all (a longer named prefix owns its own). The detail names it, its
-  count and the older-copy bytes its one page holds, a lower bound when the family runs
-  past that page. Bytes above the line read
+  detail. A named family whose page answers a `total_count` over 2 reads 0, because two is the
+  most a working cleanup leaves; GitHub's prefix match counts a longer named prefix's
+  entries too, and those still count toward it. The detail names it, its `total_count` and
+  the older-copy bytes its one page holds, a lower bound when the family runs past that page.
+  An entry two named prefixes match is one copy of the longer one's, its bytes excluded
+  once. Bytes above the line read
   negative, an over-budget reading and no error: a listing can stand above the line for
   minutes before anything is removed. The detail gives the allowance and its source, the
   usage total and count as GitHub reports them, the counted bytes, non-result bytes per

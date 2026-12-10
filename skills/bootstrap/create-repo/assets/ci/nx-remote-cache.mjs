@@ -1,7 +1,7 @@
 // Copied from dero-skills' create-repo skill; edit only the source.
 // source: github.com/nickderobertis/dero-skills/skills/bootstrap/create-repo/assets/ci/nx-remote-cache.mjs
 // version: 13
-// sha256: a98725cb51b9b2ef9afd90af6c339f427e16a06cb4ce1354192225d463790618
+// sha256: 582a7cc5bdb712cb1606e9339817a31f87bbdd3fceb074b667c3c66c100be8b8
 import {
   appendFileSync,
   readFileSync,
@@ -2120,9 +2120,9 @@ async function cacheUsage(get) {
   return { bytes: usage.active_caches_size_in_bytes, count: usage.active_caches_count };
 }
 
-// One page per named family: past two copies the family is overfull and
-// the figure is 0 whatever the rest holds. `_` and `%` are wildcards to GitHub's key filter,
-// and a longer named prefix owns its own entries, so membership is decided here.
+// One page per named family: past a `total_count` of two the family is overfull and the
+// figure is 0 whatever the rest holds. `_` and `%` are wildcards to GitHub's key filter, and
+// a longer named prefix owns its own entries, so whose older copies are whose is decided here.
 async function familyCopies(get, prefix, families) {
   const doc = await readListing(get, { key: prefix, sort: 'created_at', direction: 'desc' });
   const longer = families.filter(
@@ -2145,7 +2145,6 @@ async function familyCopies(get, prefix, families) {
     older,
     whole,
     total: doc.total_count,
-    count: whole ? older.length + (newest ? 1 : 0) : doc.total_count,
     olderBytes: older.reduce((sum, entry) => sum + entry.size_in_bytes, 0),
   };
 }
@@ -2186,7 +2185,7 @@ async function cacheHeadroom(args) {
     const family = familyOf(entry.key);
     nonResults.set(family, (nonResults.get(family) ?? 0) + entry.size_in_bytes);
   }
-  const overfull = named.filter((family) => family.count > 2);
+  const overfull = named.filter((family) => family.total > 2);
   const oldest = results.actions_caches[0];
   const measured = Math.round(((allowance - used) / GIGABYTE) * 1000) / 1000;
   const detail = [
@@ -2202,7 +2201,7 @@ async function cacheHeadroom(args) {
     ),
     ...overfull.map(
       (family) =>
-        `family ${family.prefix} holds ${family.count} entries (total_count ${family.total}), more than the two a working cleanup leaves: figure 0, measured ${measured}; older copies ${family.whole ? '' : `on the one page read, a lower bound: at least `}${family.olderBytes} bytes`,
+        `family ${family.prefix} holds ${family.total} entries by total_count, more than the two a working cleanup leaves: figure 0, measured ${measured}; older copies ${family.whole ? '' : `on the one page read, a lower bound: at least `}${family.olderBytes} bytes`,
     ),
     `results: ${results.total_count} entries; oldest result age: ${oldest ? `${Math.max(0, Math.round((Date.now() - Date.parse(oldest.created_at)) / 1000))}s` : 'n/a'}`,
     `requests: ${seen.requests}; lowest X-RateLimit-Remaining: ${seen.lowest ?? 'not reported'}`,

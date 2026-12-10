@@ -670,7 +670,7 @@ def test_a_family_past_two_copies_reads_zero_with_a_lower_bound(serve, tmp_path)
         sum(e["size_in_bytes"] for e in [*TWO_COPIES, *copies]), on_page
     )
     assert (
-        f"family {LINUX} holds 502 entries (total_count 502), more than the two a "
+        f"family {LINUX} holds 502 entries by total_count, more than the two a "
         f"working cleanup leaves: figure 0, measured {measured}; older copies on the one "
         f"page read, a lower bound: at least {bound} bytes" in result["detail"]
     )
@@ -686,14 +686,17 @@ def test_the_recorded_family_of_three_reads_zero_and_is_named(serve, tmp_path):
     older = older_copies(entries, LINUX)
     measured = expected_figure(sum(e["size_in_bytes"] for e in entries), older)
     assert (
-        f"family {LINUX} holds 3 entries (total_count 3), more than the two a working "
+        f"family {LINUX} holds 3 entries by total_count, more than the two a working "
         f"cleanup leaves: figure 0, measured {measured}; older copies "
         f"{sum(e['size_in_bytes'] for e in older)} bytes" in result["detail"]
     )
 
 
-def test_a_longer_named_prefix_owns_its_own_copies(serve, tmp_path):
-    # `v0-rust-test-` also matches the Linux family's keys, which count under LINUX alone.
+def test_an_overlapping_prefix_past_two_copies_reads_zero_counting_each_copy_once(
+    serve, tmp_path
+):
+    # GitHub answers `v0-rust-test-` with all three keys, so its total_count is 3: figure 0.
+    # The Linux family's older copy is still its own, excluded from the usage once.
     linux = [
         entry(1, f"{LINUX}Linux-x64-aa11bb22", size=2_000_000_000),
         entry(2, f"{LINUX}Linux-x64-cc33dd44", size=3_000_000_000, age_minutes=60),
@@ -702,9 +705,20 @@ def test_a_longer_named_prefix_owns_its_own_copies(serve, tmp_path):
     server = serve([*linux, *macos])
     done, result = headroom(server, tmp_path, "v0-rust-test-", LINUX)
     assert done.returncode == 0, done.stderr
-    assert result["value"] == expected_figure(2_000_000_500 + 3_000_000_000, [linux[1]])
-    assert "family v0-rust-test-: newest v0-rust-test-macos-" in result["detail"]
-    assert "holds" not in result["detail"]
+    assert result["value"] == 0
+    detail = result["detail"]
+    measured = expected_figure(5_000_000_500, [linux[1]])
+    assert (
+        "family v0-rust-test- holds 3 entries by total_count, more than the two a "
+        f"working cleanup leaves: figure 0, measured {measured}; older copies 0 bytes"
+        in detail
+    )
+    assert "family v0-rust-test-: newest v0-rust-test-macos-" in detail
+    assert (
+        f"family {LINUX}: newest {linux[0]['key']}; 1 older copy, 3000000000 bytes, "
+        "not counted" in detail
+    )
+    assert "counted 2000000500 bytes" in detail
 
 
 def test_an_allowance_of_10_is_10_737_gigabytes_before_anything_is_subtracted(
