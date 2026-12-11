@@ -221,7 +221,7 @@ def test_a_created_entry_that_is_no_file_inside_the_repository_is_refused(
     target.mkdir(exist_ok=True)
     (target / "release-proposal").write_text("0.1.1\n")
     (target / "release-notes.md").write_text("## [0.1.1] - 2026-01-01\n")
-    (target / "release-created").write_text(f"{created}\n")
+    (target / "release-created").write_text(f"{created}\0")
     # A symlinked parent leading out of the checkout, to a file that exists.
     (lockstep.repo / "elsewhere").symlink_to("/etc")
     proposed = lockstep.propose()

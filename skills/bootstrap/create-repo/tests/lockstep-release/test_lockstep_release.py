@@ -129,6 +129,28 @@ def test_a_subject_that_is_no_conventional_commit_proposes_nothing(lockstep):
     assert lockstep.proposal() == "none"
 
 
+@pytest.mark.parametrize("kind", ["constructor", "tostring", "valueof"])
+def test_a_type_named_like_an_object_property_proposes_nothing(lockstep, kind):
+    # A plain-object lookup would answer `constructor` with Object's own constructor.
+    lockstep.change("python", f"{kind}: a change")
+    selected = lockstep.select()
+    assert selected.returncode == 0, selected.stderr
+    assert lockstep.proposal() == "none"
+    assert lockstep.versions() == all_at("0.1.0")
+
+
+def test_a_breaking_change_of_such_a_type_is_listed_under_other(lockstep):
+    lockstep.change("npm", "constructor(plugin)!: drop the legacy reporter")
+    selected = lockstep.select()
+    assert selected.returncode == 0, selected.stderr
+    assert lockstep.proposal() == "0.2.0"
+    section = latest_section(lockstep.changelog())
+    assert (
+        "### Other\n\n- *(plugin)* [**breaking**] drop the legacy reporter" in section
+    )
+    assert "function Object" not in section
+
+
 @pytest.mark.parametrize(
     ("message", "version"),
     [
@@ -445,6 +467,26 @@ def test_a_created_file_named_like_pathspec_magic_is_committed_alone(lockstep):
         ["git", "ls-tree", "--name-only", BRANCH], cwd=lockstep.origin
     ).stdout.split("\n")
     assert ":(glob)notes*" in shipped and "notes-draft" not in shipped
+
+
+def test_a_created_file_whose_name_holds_a_newline_is_committed_as_one_path(lockstep):
+    lockstep.land(
+        "build: write release notes",
+        {"scripts/set-version.sh": 'printf "%s\\n" "$1" > "notes\nVERSION"\n'},
+    )
+    lockstep.change("npm", "fix(plugin): close the reporter")
+    # Untracked files of the run's own named like the halves a newline split would give.
+    (lockstep.repo / "notes").write_text("not for the release\n")
+    (lockstep.repo / "VERSION").write_text("not for the release\n")
+    proposed = lockstep.release_job()
+    assert proposed.returncode == 0, proposed.stderr
+    shipped = run(
+        ["git", "ls-tree", "-z", "--name-only", BRANCH], cwd=lockstep.origin
+    ).stdout.split("\0")
+    assert "notes\nVERSION" in shipped
+    assert "notes" not in shipped and "VERSION" not in shipped
+    shown = run(["git", "show", f"{BRANCH}:notes\nVERSION"], cwd=lockstep.origin)
+    assert shown.stdout == "0.1.1\n", shown.stderr
 
 
 @pytest.mark.parametrize(

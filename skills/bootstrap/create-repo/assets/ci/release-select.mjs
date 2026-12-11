@@ -19,8 +19,8 @@ import { fileURLToPath } from 'node:url';
 
 const LEVELS = ['none', 'patch', 'minor', 'major'];
 // Held to references/releasing.md's bump policy by the create-repo skill's tests/lockstep-release/.
-const RELEASE_TYPES = { feat: 'minor', fix: 'patch', perf: 'patch', refactor: 'patch', build: 'patch' };
-const GROUPS = { feat: 'Added', fix: 'Fixed', perf: 'Performance', refactor: 'Other', build: 'Other' };
+const RELEASE_TYPES = new Map([['feat', 'minor'], ['fix', 'patch'], ['perf', 'patch'], ['refactor', 'patch'], ['build', 'patch']]);
+const GROUPS = new Map([['feat', 'Added'], ['fix', 'Fixed'], ['perf', 'Performance'], ['refactor', 'Other'], ['build', 'Other']]);
 const VERSION_RE = /^(\d+)\.(\d+)\.(\d+)$/;
 // compose_repo_plan.py's published_paths() rules, per ecosystem; the skill's tests/lockstep-release/
 // holds the two classifiers equal over one workspace.
@@ -135,7 +135,7 @@ function levelOf(message, major) {
   if (parsed[3] || /^BREAKING[ -]CHANGE: /m.test(message.slice(subject.length))) {
     return major >= 1 ? 'major' : 'minor';
   }
-  return RELEASE_TYPES[parsed[1]] ?? 'none';
+  return RELEASE_TYPES.get(parsed[1]) ?? 'none';
 }
 
 const stronger = (a, b) => (LEVELS.indexOf(b) > LEVELS.indexOf(a) ? b : a);
@@ -307,7 +307,7 @@ function moveManifests(published, version) {
     run('cargo', ['update', '--workspace', '--offline', '--quiet'], 'cargo could not move Cargo.lock to the new version', 'run `cargo update --workspace` and fix what it reports');
   }
   // The repository's own hook for what no manifest says: lockfiles, cross-package pins.
-  // What it creates is recorded for release-propose.sh, which commits tracked files alone.
+  // What it creates is recorded for release-propose.sh, which commits it beside the tracked files.
   const created = [];
   if (existsSync(join(root, 'scripts', 'set-version.sh'))) {
     const existing = untracked();
@@ -325,7 +325,7 @@ function writeChangelog(tag, version, commits) {
   const groups = {};
   for (const { type, scope, text, breaking } of commits) {
     const line = `- ${scope ? `*(${scope})* ` : ''}${breaking ? '[**breaking**] ' : ''}${text}`;
-    (groups[GROUPS[type] ?? 'Other'] ??= []).push(line);
+    (groups[GROUPS.get(type) ?? 'Other'] ??= []).push(line);
   }
   const today = new Date().toISOString().slice(0, 10);
   let section = `## [${version}] - ${today}\n`;
@@ -343,7 +343,8 @@ function record(proposal, notes = '', created = []) {
   mkdirSync(own('target'), { recursive: true });
   writeFileSync(own('target/release-proposal'), `${proposal}\n`);
   writeFileSync(own('target/release-notes.md'), notes);
-  writeFileSync(own('target/release-created'), created.map((path) => `${path}\n`).join(''));
+  // NUL-delimited, as git listed them: a filename may hold any byte but NUL, a newline included.
+  writeFileSync(own('target/release-created'), created.map((path) => `${path}\0`).join(''));
 }
 
 if (process.argv.length > 2) fail(`it takes no arguments and received ${process.argv.length - 2}`, 'run it bare', 2);
