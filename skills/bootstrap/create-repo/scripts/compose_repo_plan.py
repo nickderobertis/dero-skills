@@ -75,6 +75,7 @@ import re
 import sys
 import tomllib
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import NamedTuple, Protocol
 
@@ -587,10 +588,6 @@ class WiringError(Exception):
     """
 
 
-def _object_or_empty(value: object) -> dict:
-    return value if isinstance(value, dict) else {}
-
-
 def _read_json_object(path: Path) -> dict[str, object]:
     """Read ``path`` as a JSON object, or an empty one when it does not exist."""
     if not path.exists():
@@ -1015,12 +1012,29 @@ COVERAGE_NAME_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*")
 COVERAGE_BUILD_TARGET = "coverage-build"
 COVERAGE_REPORT_DIR = "target/coverage-units"
 RUST_COVERAGE_FLOOR = "96"
-# The one `tags` entry a Rust project declares its test tier by. A gate tier produces a
-# report and becomes a unit; a live or uncovered suite keeps its own targets. No tag is the
-# affected tier's default (ci.md), so an untagged crate is a unit unless that is ambiguous.
+# The one `tags` entry a Rust project declares its test tier by (CoverageTier). No tag is
+# the affected tier's default (ci.md), so an untagged crate is a unit unless that is ambiguous.
 TIER_TAG_PREFIX = "tier:"
-REPORTING_TIERS = ("unit", "integration", "e2e")
-UNREPORTED_TIERS = ("live", "uncovered")
+
+
+class CoverageTier(StrEnum):
+    """A Rust project's declared test tier, the value of its one ``tier:`` tag.
+
+    A gate tier produces a report and becomes a coverage unit; a live or uncovered suite
+    keeps its own targets and stays out of the merge.
+    """
+
+    UNIT = "unit"
+    INTEGRATION = "integration"
+    E2E = "e2e"
+    LIVE = "live"
+    UNCOVERED = "uncovered"
+
+    @property
+    def reports(self) -> bool:
+        return self not in (CoverageTier.LIVE, CoverageTier.UNCOVERED)
+
+
 # A test command selecting `#[ignore]`d tests: cargo test's `--ignored`/`--include-ignored`,
 # nextest's `--run-ignored`.
 IGNORED_TESTS_RE = re.compile(r"--(?:ignored|include-ignored|run-ignored)\b")
@@ -1677,24 +1691,62 @@ class RustCoverageProjects(NamedTuple):
     reporting: set[Path]
 
 
-def _coverage_tier(project_path: Path, project: dict, name: str) -> str | None:
+def _declared_test_command(project_path: Path, project: dict, name: str) -> str:
+    """The command of ``project``'s ``test`` target, or "" when it declares none.
+
+    Refuses a ``targets``, ``test`` or ``command`` of the wrong JSON type rather than
+    reading it as absent, which would classify the project on a definition it does not have.
+    """
+    targets = project.get("targets", {})
+    if not isinstance(targets, dict):
+        raise WiringError(
+            f"{project_path}: project {name}'s `targets` is not a JSON object\n"
+            "      fix: make `targets` an object, then re-run --ci-cd."
+        )
+    test = targets.get(COVERAGE_UNIT_TARGET, {})
+    if not isinstance(test, dict):
+        raise WiringError(
+            f"{project_path}: project {name}'s `{COVERAGE_UNIT_TARGET}` target is not a "
+            "JSON object\n"
+            f"      fix: make `targets.{COVERAGE_UNIT_TARGET}` an object, then re-run --ci-cd."
+        )
+    command = test.get("command", "")
+    if not isinstance(command, str):
+        raise WiringError(
+            f"{project_path}: project {name}'s `{COVERAGE_UNIT_TARGET}` command is not a "
+            "string\n"
+            f"      fix: make `targets.{COVERAGE_UNIT_TARGET}.command` one shell command "
+            "string, then re-run --ci-cd."
+        )
+    return command
+
+
+def _coverage_tier(
+    project_path: Path, project: dict, name: str, command: str
+) -> CoverageTier | None:
     """The tier ``project`` declares by its one ``tier:`` tag, or None when it declares none.
 
-    Refuses a tier the wiring cannot act on: several, an unknown one, or a non-reporting tier
-    over a test target an earlier composition already made a coverage unit.
+    Refuses a tier the wiring cannot act on: malformed ``tags``, several tiers, an unknown
+    one, or a non-reporting tier over a test ``command`` already made a coverage unit.
     """
-    tags = project.get("tags")
-    declared = sorted(
-        {
-            tag.removeprefix(TIER_TAG_PREFIX)
-            for tag in (tags if isinstance(tags, list) else [])
-            if isinstance(tag, str) and tag.startswith(TIER_TAG_PREFIX)
-        }
-    )
-    known = (*REPORTING_TIERS, *UNREPORTED_TIERS)
+    known = [tier.value for tier in CoverageTier]
     fix = (
         f"tag it with exactly one of {', '.join(TIER_TAG_PREFIX + t for t in known)}, "
         "then re-run --ci-cd."
+    )
+    tags = project.get("tags", [])
+    if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
+        raise WiringError(
+            f"{project_path}: project {name}'s `tags` is not a list of strings, so its tier "
+            "cannot be read\n"
+            f"      fix: make `tags` a list of strings and {fix}"
+        )
+    declared = sorted(
+        {
+            tag.removeprefix(TIER_TAG_PREFIX)
+            for tag in tags
+            if tag.startswith(TIER_TAG_PREFIX)
+        }
     )
     if len(declared) > 1:
         raise WiringError(
@@ -1704,15 +1756,14 @@ def _coverage_tier(project_path: Path, project: dict, name: str) -> str | None:
         )
     if not declared:
         return None
-    tier = declared[0]
-    if tier not in known:
+    if declared[0] not in known:
         raise WiringError(
-            f"{project_path} declares project {name} in tier {tier!r}, which the coverage "
-            "wiring does not know\n"
+            f"{project_path} declares project {name} in tier {declared[0]!r}, which the "
+            "coverage wiring does not know\n"
             f"      fix: {fix}"
         )
-    test = _object_or_empty(_object_or_empty(project.get("targets")).get("test"))
-    if tier in UNREPORTED_TIERS and "coverage-unit.sh" in str(test.get("command", "")):
+    tier = CoverageTier(declared[0])
+    if not tier.reports and "coverage-unit.sh" in command:
         raise WiringError(
             f"{project_path} declares project {name} {TIER_TAG_PREFIX}{tier}, but its test "
             "target is still a coverage unit the root coverage check would not merge\n"
@@ -1751,22 +1802,19 @@ def rust_coverage_projects(repo: Path) -> RustCoverageProjects:
                 "      fix: set [package] name, then re-run --ci-cd."
             )
         _command_name(crate, directory / "Cargo.toml", "package")
-        tier = _coverage_tier(project_path, project, name)
-        if tier is None:
-            test = _object_or_empty(
-                _object_or_empty(project.get("targets")).get("test")
+        command = _declared_test_command(project_path, project, name)
+        tier = _coverage_tier(project_path, project, name, command)
+        if tier is None and IGNORED_TESTS_RE.search(command):
+            raise WiringError(
+                f"{project_path} declares no tier and its test target runs ignored "
+                f"tests, so whether project {name} produces a coverage report cannot "
+                "be decided\n"
+                f'      fix: tag it "{TIER_TAG_PREFIX}{CoverageTier.LIVE}" (or '
+                f'"{TIER_TAG_PREFIX}{CoverageTier.UNCOVERED}") to keep its test target out '
+                f'of coverage, or "{TIER_TAG_PREFIX}{CoverageTier.UNIT}" with a test target '
+                "running its ordinary tests, then re-run --ci-cd."
             )
-            if IGNORED_TESTS_RE.search(str(test.get("command", ""))):
-                raise WiringError(
-                    f"{project_path} declares no tier and its test target runs ignored "
-                    f"tests, so whether project {name} produces a coverage report cannot "
-                    "be decided\n"
-                    f'      fix: tag it "{TIER_TAG_PREFIX}live" (or '
-                    f'"{TIER_TAG_PREFIX}uncovered") to keep its test target out of coverage, '
-                    f'or "{TIER_TAG_PREFIX}unit" with a test target running its ordinary '
-                    "tests, then re-run --ci-cd."
-                )
-        if tier is None or tier in REPORTING_TIERS:
+        if tier is None or tier.reports:
             reporting.add(directory)
     return RustCoverageProjects(crates, projects, names, reporting)
 

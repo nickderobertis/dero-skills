@@ -188,8 +188,12 @@ the same projects and meet at the crate directory.
       either project's definition whole — no coverage unit and no shared test-cache
       rewrite — and keeps it out of the merge, which
       would otherwise refuse the report it never writes.
-    - The composer refuses a project it cannot place — two `tier:` tags, an
-      unknown one, no tag over a `test` command selecting ignored tests
+    - When every project is `tier:live` or `tier:uncovered` there is no unit, and
+      the composer writes no `coverage` merge at all.
+    - The composer refuses a project it cannot place — `tags` that is not a list
+      of strings, a `targets`, `test` target or `test` command of the wrong JSON
+      type, two `tier:` tags, an unknown one, no tag over a `test` command
+      selecting ignored tests
       (`--ignored`, `--include-ignored`, `--run-ignored`), or `tier:live` /
       `tier:uncovered` over a `test` target still running `coverage-unit.sh` —
       naming it and the fix, and writes nothing.

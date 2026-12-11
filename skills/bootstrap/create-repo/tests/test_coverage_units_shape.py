@@ -929,6 +929,26 @@ def _untagged_ignored(project: dict) -> None:
     project["targets"]["test"]["command"] += " --run-ignored all"
 
 
+def _tags_not_a_list(project: dict) -> None:
+    project["tags"] = "tier:uncovered"
+
+
+def _tag_not_a_string(project: dict) -> None:
+    project["tags"] = ["tier:uncovered", 7]
+
+
+def _targets_not_an_object(project: dict) -> None:
+    project["targets"] = ["test"]
+
+
+def _test_not_an_object(project: dict) -> None:
+    project["targets"]["test"] = "cargo nextest run -p demo-quiet"
+
+
+def _command_not_a_string(project: dict) -> None:
+    project["targets"]["test"]["command"] = ["cargo", "nextest", "run"]
+
+
 def _live_over_a_unit(project: dict) -> None:
     project["targets"]["test"]["command"] = (
         "bash scripts/coverage-unit.sh demo-quiet -- nextest --locked -p demo-quiet"
@@ -943,8 +963,23 @@ def _live_over_a_unit(project: dict) -> None:
         (_unknown_tier, "in tier 'nightly'", "tag it with exactly one of tier:unit"),
         (_untagged_ignored, "runs ignored tests", 'tag it "tier:live"'),
         (_live_over_a_unit, "still a coverage unit", "give the test target back"),
+        (_tags_not_a_list, "`tags` is not a list of strings", "make `tags` a list"),
+        (_tag_not_a_string, "`tags` is not a list of strings", "make `tags` a list"),
+        (_targets_not_an_object, "`targets` is not a JSON object", "make `targets`"),
+        (_test_not_an_object, "`test` target is not a JSON", "make `targets.test`"),
+        (_command_not_a_string, "command is not a string", "make `targets.test.c"),
     ],
-    ids=["two-tiers", "unknown-tier", "untagged-ignored-only", "live-over-a-unit"],
+    ids=[
+        "two-tiers",
+        "unknown-tier",
+        "untagged-ignored-only",
+        "live-over-a-unit",
+        "tags-not-a-list",
+        "tag-not-a-string",
+        "targets-not-an-object",
+        "test-not-an-object",
+        "command-not-a-string",
+    ],
 )
 def test_a_project_whose_participation_is_ambiguous_is_refused_before_any_write(
     tmp_path, change, complaint, fix
@@ -966,15 +1001,27 @@ def test_a_project_whose_participation_is_ambiguous_is_refused_before_any_write(
     assert json.loads(lib.read_text()) == json.loads(files["crates/lib/project.json"])
 
 
+def test_a_workspace_with_no_report_producing_project_gets_no_merge(tmp_path):
+    files = tiered_files()
+    lib = json.loads(files["crates/lib/project.json"])
+    files["crates/lib/project.json"] = json.dumps({**lib, "tags": ["tier:live"]})
+    repo = compose(tmp_path / "repo", "rust", "linux", files=files)
+    for directory in ("lib", "live", "quiet"):
+        relative = f"crates/{directory}/project.json"
+        assert json.loads((repo / relative).read_text()) == json.loads(files[relative])
+    root_path = repo / "project.json"
+    root = json.loads(root_path.read_text()) if root_path.is_file() else {}
+    assert "coverage" not in root.get("targets", {})
+    assert not set(root.get("implicitDependencies", [])) & {"demo-lib", "demo-live"}
+
+
 def test_rust_reference_names_every_tier_the_composer_reads():
     composer = (CI.parents[1] / "scripts" / "compose_repo_plan.py").read_text()
-    tiers = [
-        tier
-        for constant in ("REPORTING_TIERS", "UNREPORTED_TIERS")
-        for tier in re.findall(
-            r'"([a-z-]+)"', re.search(rf"{constant} = \(([^)]*)\)", composer).group(1)
-        )
-    ]
+    enum = re.search(
+        r"class CoverageTier\(StrEnum\):(.*?)\n    @property", composer, re.S
+    )
+    assert enum, "the composer declares no CoverageTier"
+    tiers = re.findall(r'^    [A-Z0-9_]+ = "([a-z0-9-]+)"$', enum.group(1), re.M)
     assert tiers, "the composer declares no tier"
     reference = (CI.parents[1] / "references/languages/rust.md").read_text()
     for tier in tiers:
