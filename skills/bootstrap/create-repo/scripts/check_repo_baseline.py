@@ -107,6 +107,14 @@ Checks:
     wired into a SessionStart hook — directly or via `session-setup.sh`), and a
     CI workflow that invokes it. The tier runs OUTSIDE
     `just check` (it is non-deterministic) but is a required PR check.
+  * llmlint is the repository's own (the contract in references/llmlint.md):
+    no installer, recipe, Nx target, CI step or settings grant reaches the
+    shared home install — a `uv tool install` of `llmlint-cli` without
+    repository-local tool directories, a `$HOME/.local/bin` on llmlint's path,
+    a recipe or target running a bare `llmlint` from PATH, or a bare
+    `Bash(llmlint:*)` grant. Each is one ERROR whose fix is the migration
+    recipe; the repository-local installer passes when its pin and gitignore
+    entry are in place.
     Presence-only and deterministic: `audit()` never *runs* llmlint. (The `main`
     `--buildout` flag additionally composes and runs the one-time buildout tier —
     non-deterministic, so opt-in and never part of `audit()`; see run_buildout.)
@@ -2328,7 +2336,8 @@ def check_llmlint(repo: Path) -> list[Finding]:
             Finding(
                 "ERROR",
                 "no `lint-llm` recipe in the justfile",
-                "add a `lint-llm:` recipe that runs `llmlint`, separate from `check` "
+                f"add a `lint-llm:` recipe that runs `{LLMLINT_BIN}` by path, as "
+                "assets/justfile.template does, separate from `check` "
                 "(the tier is non-deterministic, so it stays out of the gate)",
             )
         )
@@ -2340,7 +2349,7 @@ def check_llmlint(repo: Path) -> list[Finding]:
                 "ERROR",
                 "no `lint-llm-diff` recipe in the justfile (the diff-scoped PR check)",
                 "add a `lint-llm-diff:` recipe running "
-                '`llmlint --diff --diff-base "origin/main"` (a plain ref is '
+                f'`{LLMLINT_BIN} --diff --diff-base "origin/main"` (a plain ref is '
                 "three-dot/merge-base) so CI judges only the lines the branch "
                 "changed (see llmlint.md)",
             )
@@ -2355,8 +2364,8 @@ def check_llmlint(repo: Path) -> list[Finding]:
                 "ERROR",
                 "no `lint-llm-validate` recipe in the justfile (the deterministic "
                 "validate gate)",
-                "add a `lint-llm-validate:` recipe running `llmlint validate` so CI "
-                "can run the model-free config/ignore/version-bump checks before the "
+                f"add a `lint-llm-validate:` recipe running `{LLMLINT_BIN} validate` "
+                "so CI can run the model-free config/ignore/version-bump checks before the "
                 "paid model tier (see llmlint.md)",
             )
         )
@@ -2400,6 +2409,292 @@ def check_llmlint(repo: Path) -> list[Finding]:
             "OK",
             "llmlint tier configured (config + oneharness fallback + recipes + "
             "install + CI)",
+        )
+    ]
+
+
+# The repository-local llmlint install. Each value below is a line of the contract block
+# in references/llmlint.md ("Repository-local install"); test_check_repo_baseline.py holds
+# them to it, so the layout has one statement.
+LLMLINT_PIN_FILE = ".github/ci-tool-versions"
+LLMLINT_PIN_KEY = "llmlint-cli"
+LLMLINT_TOOL_DIR = ".tools/llmlint"
+LLMLINT_UV_TOOL_DIR = ".tools/llmlint/tools"
+LLMLINT_UV_TOOL_BIN_DIR = ".tools/llmlint/bin"
+LLMLINT_BIN = ".tools/llmlint/bin/llmlint"
+LLMLINT_ONEHARNESS_BIN = ".tools/llmlint/bin/oneharness"
+LLMLINT_GITIGNORE = "/.tools/llmlint/"
+LLMLINT_RECIPES = ("setup-llmlint", "lint-llm", "lint-llm-validate", "lint-llm-diff")
+# The pin this skill generates, read from its own template so the fix names it.
+LLMLINT_PIN_TEMPLATE = (
+    Path(__file__).resolve().parent.parent / "assets" / "ci-tool-versions.template"
+)
+
+# The shared home install's directory, however a script spells it.
+SHARED_HOME_BIN_RE = re.compile(r"(?:\$\{?HOME\}?|~)/\.local/bin")
+UV_TOOL_INSTALL_RE = re.compile(r"\buv\s+tool\s+install\b")
+LLMLINT_CLI_RE = re.compile(r"\bllmlint-cli\b")
+# A uv tool directory assignment, and one that points back into the home directory.
+UV_TOOL_DIR_SET_RE = re.compile(r"\bUV_TOOL_DIR=")
+UV_TOOL_BIN_DIR_SET_RE = re.compile(r"\bUV_TOOL_BIN_DIR=")
+UV_TOOL_DIRS_HOME_RE = re.compile(r"""\bUV_TOOL_(?:BIN_)?DIR=["']?(?:\$\{?HOME\b|~)""")
+# A just interpolation (`{{quote(llmlint)}}`) names a variable, never a command.
+JUST_INTERPOLATION_RE = re.compile(r"\{\{.*?\}\}")
+# Tokens that end one shell command and start the next.
+SHELL_COMMAND_SEPARATORS = {";", "&&", "||", "|", "&", "(", ")", "\n"}
+# Words that keep the command position on the word after them.
+SHELL_COMMAND_PREFIXES = {
+    "!",
+    "if",
+    "then",
+    "else",
+    "elif",
+    "while",
+    "until",
+    "do",
+    "exec",
+    "time",
+    "env",
+    "nohup",
+}
+# Lookups whose operand is the command name they resolve from PATH.
+SHELL_COMMAND_LOOKUPS = {"command", "which", "type", "hash"}
+SETTINGS_BARE_LLMLINT_RE = re.compile(r"\bBash\(\s*llmlint\b")
+# A workflow step starts at a `- key:` list item; the step is the text up to the next one.
+WORKFLOW_STEP_START_RE = re.compile(r"^\s*-\s+[A-Za-z_-]+:", re.MULTILINE)
+PROJECT_SCAN_SKIP_DIRS = {"node_modules", ".git", ".nx", "target", ".tools"}
+
+
+def shell_command_words(command: str) -> list[str]:
+    """The command name of each simple command in a shell line, quotes removed.
+
+    A lookup (`command -v x`, `which x`) yields its operand, the name it resolves.
+    """
+    lexer = shlex.shlex(
+        JUST_INTERPOLATION_RE.sub("just_value", command.lstrip("@-")),
+        posix=True,
+        punctuation_chars=True,
+    )
+    lexer.whitespace_split = True
+    try:
+        tokens = list(lexer)
+    except ValueError:  # an unterminated quote: read it as plain words
+        tokens = command.split()
+    names = []
+    at_start = True
+    for token in tokens:
+        if token in SHELL_COMMAND_SEPARATORS:
+            at_start = True
+            continue
+        if not at_start or token == "$":  # `$` opens a `$(...)` substitution
+            continue
+        if (
+            token in SHELL_COMMAND_PREFIXES
+            or token.startswith("-")
+            or ("=" in token and token.split("=", 1)[0].isidentifier())
+        ):
+            continue
+        if token in SHELL_COMMAND_LOOKUPS:
+            continue
+        names.append(token)
+        at_start = False
+    return names
+
+
+def runs_bare_llmlint(command: str) -> bool:
+    """True when a shell line runs, or looks up, `llmlint` by name from PATH."""
+    return "llmlint" in shell_command_words(command)
+
+
+def skill_llmlint_pin() -> str | None:
+    """The `llmlint-cli` release this skill pins, or None when its template is absent."""
+    try:
+        text = LLMLINT_PIN_TEMPLATE.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    match = re.search(rf"^{LLMLINT_PIN_KEY}=(\S+)$", text, re.MULTILINE)
+    return match.group(1) if match else None
+
+
+def repo_llmlint_pin(repo: Path) -> str | None:
+    """The repository's `llmlint-cli=` pin in .github/ci-tool-versions, or None.
+
+    The grammar is the installer's `read_pin` (assets/setup-llmlint.sh.template): the
+    first whole line `llmlint-cli=<digit>[A-Za-z0-9.+-]*`, carriage returns dropped.
+    `test_the_checker_reads_the_pin_exactly_as_the_installer_does` fails on drift.
+    """
+    path = repo / LLMLINT_PIN_FILE
+    if not path.is_file():
+        return None
+    text = path.read_text(encoding="utf-8").replace("\r", "")
+    match = re.search(
+        rf"^{LLMLINT_PIN_KEY}=([0-9][A-Za-z0-9.+-]*)$", text, re.MULTILINE | re.ASCII
+    )
+    return match.group(1) if match else None
+
+
+def llmlint_migration_fix() -> str:
+    """The steps that move a repository off the shared install, followable as written."""
+    pin = skill_llmlint_pin() or "<the skill's pin>"
+    return (
+        "migrate to the repository-local llmlint layout (the contract in the create-repo "
+        'skill\'s references/llmlint.md, "Repository-local install"): '
+        "(1) replace scripts/setup-llmlint.sh with the skill's "
+        "assets/setup-llmlint.sh.template, unedited; "
+        f"(2) add the line `{LLMLINT_PIN_KEY}={pin}` to {LLMLINT_PIN_FILE}, creating "
+        "the file if it is missing and replacing any other llmlint-cli line, since it "
+        "is the one pin the installer and CI both read; "
+        f"(3) add `{LLMLINT_GITIGNORE}` to .gitignore; "
+        "(4) replace the `setup-llmlint`, `lint-llm`, `lint-llm-validate` and "
+        "`lint-llm-diff` recipes with assets/justfile.template's, together with the "
+        "`llmlint :=` and `export LLMLINT_ONEHARNESS_BIN :=` lines above them; "
+        "(5) in every other recipe, Nx target or script that runs llmlint, drop any "
+        f"`$HOME/.local/bin` PATH prefix and run `{LLMLINT_BIN}` by path, with "
+        f"LLMLINT_ONEHARNESS_BIN={LLMLINT_ONEHARNESS_BIN}, or call the recipe instead; "
+        "(6) in CI, install with a plain `./scripts/setup-llmlint.sh` step (no "
+        "LLMLINT_CLI_VERSION, nothing appended to GITHUB_PATH) and run llmlint only "
+        "through `just lint-llm-validate` and `just lint-llm-diff`, as "
+        "assets/ci.yml.template's lint job does; "
+        "(7) in .claude/settings.json, replace any `Bash(llmlint:*)` grant with "
+        f"`Bash(just lint-llm-validate:*)` and `Bash(./{LLMLINT_BIN}:*)`; "
+        f"(8) run `just setup-llmlint` and confirm `{LLMLINT_BIN} --version` prints "
+        "the pin. Leave the shared ~/.local/bin copy for repositories not yet "
+        "migrated: this one no longer reads it"
+    )
+
+
+def shared_llmlint_sites(repo: Path, installer: Path | None) -> list[str]:
+    """Every place the repository reaches the shared home llmlint, as `file: why`."""
+    sites: list[str] = []
+    if installer is not None:
+        rel = installer.relative_to(repo).as_posix()
+        text = installer.read_text(encoding="utf-8")
+        code = "\n".join(
+            line for line in text.splitlines() if not line.lstrip().startswith("#")
+        )
+        installs = UV_TOOL_INSTALL_RE.search(code) and LLMLINT_CLI_RE.search(code)
+        local_dirs = (
+            UV_TOOL_DIR_SET_RE.search(code)
+            and UV_TOOL_BIN_DIR_SET_RE.search(code)
+            and not UV_TOOL_DIRS_HOME_RE.search(code)
+        )
+        if installs and not local_dirs:
+            sites.append(
+                f"{rel}: `uv tool install` of llmlint-cli into uv's user tool directory"
+            )
+        elif SHARED_HOME_BIN_RE.search(code):
+            sites.append(f"{rel}: puts $HOME/.local/bin on llmlint's PATH")
+    justfile = find_justfile(repo)
+    if justfile is not None:
+        for name, recipe in parse_just_recipe_details(
+            justfile.read_text(encoding="utf-8")
+        ).items():
+            body = [line for line in recipe.body if not line.startswith("#")]
+            if any(SHARED_HOME_BIN_RE.search(line) for line in body) and (
+                name in LLMLINT_RECIPES or any("llmlint" in line for line in body)
+            ):
+                sites.append(f"{justfile.name} `{name}`: $HOME/.local/bin on its PATH")
+            elif any(runs_bare_llmlint(line) for line in body):
+                sites.append(
+                    f"{justfile.name} `{name}`: runs a bare `llmlint` from PATH"
+                )
+    for path in sorted(repo.rglob("project.json")):
+        if PROJECT_SCAN_SKIP_DIRS & set(path.relative_to(repo).parts):
+            continue
+        project = _read_json_object(path)
+        targets = _object_or_empty(project.get("targets")) if project else {}
+        for target_name, target in targets.items():
+            for command, _cwd in target_commands(target):
+                where = f"{path.relative_to(repo).as_posix()} `{target_name}`"
+                if SHARED_HOME_BIN_RE.search(command) and "llmlint" in command:
+                    sites.append(f"{where}: $HOME/.local/bin on llmlint's PATH")
+                elif runs_bare_llmlint(command):
+                    sites.append(f"{where}: runs a bare `llmlint` from PATH")
+    for workflow in workflow_files(repo):
+        text = YAML_COMMENT_RE.sub("", workflow.read_text(encoding="utf-8"))
+        starts = [m.start() for m in WORKFLOW_STEP_START_RE.finditer(text)]
+        for begin, end in zip(starts, [*starts[1:], len(text)]):
+            step = text[begin:end]
+            if SHARED_HOME_BIN_RE.search(step) and "llmlint" in step:
+                sites.append(
+                    f".github/workflows/{workflow.name}: a llmlint step puts "
+                    "$HOME/.local/bin on the job's PATH"
+                )
+    settings = repo / ".claude" / "settings.json"
+    if settings.is_file() and SETTINGS_BARE_LLMLINT_RE.search(
+        settings.read_text(encoding="utf-8")
+    ):
+        sites.append(".claude/settings.json: grants a bare `Bash(llmlint:*)`")
+    return sites
+
+
+def gitignore_covers_llmlint_tools(repo: Path) -> bool:
+    """True when .gitignore names the tool directory or a parent of it."""
+    path = repo / ".gitignore"
+    if not path.is_file():
+        return False
+    covering = set()
+    parts = LLMLINT_TOOL_DIR.split("/")
+    for depth in range(1, len(parts) + 1):
+        stem = "/".join(parts[:depth])
+        covering |= {stem, f"{stem}/", f"/{stem}", f"/{stem}/"}
+    lines = {line.strip() for line in path.read_text(encoding="utf-8").splitlines()}
+    return bool(covering & lines)
+
+
+def check_llmlint_install(repo: Path) -> list[Finding]:
+    """Require llmlint to be the repository's own, never the shared home install.
+
+    A `uv tool install llmlint-cli` into uv's user tool directory links one llmlint into
+    `~/.local/bin` for every repository on the host, so each one's session start replaces
+    the release the others run. Every site reaching that install is one ERROR whose fix
+    is the migration recipe; an installer using the repository-local tool directories
+    passes once its pin and gitignore entry are in place. An installer that installs
+    llmlint some other way, and no shared site, is not this check's to judge.
+    """
+    installer = find_setup_llmlint_script(repo)
+    sites = shared_llmlint_sites(repo, installer)
+    if sites:
+        return [
+            Finding(
+                "ERROR",
+                "llmlint is the shared home install every repository on the host "
+                "replaces, not this repository's own (" + "; ".join(sites) + ")",
+                llmlint_migration_fix(),
+            )
+        ]
+    text = installer.read_text(encoding="utf-8") if installer is not None else ""
+    if not (
+        UV_TOOL_INSTALL_RE.search(text)
+        and UV_TOOL_DIR_SET_RE.search(text)
+        and LLMLINT_TOOL_DIR in text
+    ):
+        return []
+    problems: list[Finding] = []
+    pin = repo_llmlint_pin(repo)
+    if pin is None:
+        problems.append(
+            Finding(
+                "ERROR",
+                f"{LLMLINT_PIN_FILE} pins no llmlint release, so the repository-local "
+                "installer installs nothing",
+                f"add the line `{LLMLINT_PIN_KEY}={skill_llmlint_pin() or '<version>'}` "
+                f"to {LLMLINT_PIN_FILE} (the one pin the installer and CI both read)",
+            )
+        )
+    if not gitignore_covers_llmlint_tools(repo):
+        problems.append(
+            Finding(
+                "ERROR",
+                f"{LLMLINT_TOOL_DIR}/ (the repository-local llmlint) is not gitignored",
+                f"add `{LLMLINT_GITIGNORE}` to .gitignore",
+            )
+        )
+    return problems or [
+        Finding(
+            "OK",
+            f"llmlint is the repository's own ({LLMLINT_TOOL_DIR}, "
+            f"{LLMLINT_PIN_KEY}={pin} pinned in {LLMLINT_PIN_FILE})",
         )
     ]
 
@@ -2947,7 +3242,8 @@ def check_actions_budget_figures(
 # folds the buildout tier — previously a manual "compose, run, resolve, delete"
 # dance — into the same command that runs the baseline, so the structural one-time
 # checks actually run instead of being skipped. Requires the create-repo skill's
-# assets (the buildout fragments) to sit next to this script, and `llmlint` on PATH.
+# assets (the buildout fragments) to sit next to this script, and the repository's own
+# llmlint at LLMLINT_BIN (its `just setup-llmlint` installs it).
 
 # The composer records the composition in AGENTS.md on a "References composed:"
 # line; the buildout run reads it back to know which fragments apply. Tolerant of
@@ -3018,23 +3314,47 @@ def parse_composed_references(agents_text: str) -> list[str]:
     return []
 
 
+def _llmlint_argv(binary: Path, config_paths: list[Path]) -> list[str]:
+    """The buildout's llmlint command line: every config in order, then the ceiling.
+
+    The per-judge ceiling rides the CLI flag, the only place it beats the committed
+    config's own ``oneharness.timeout`` under llmlint's first-config-wins merge.
+    """
+    return [
+        str(binary),
+        *(arg for p in config_paths for arg in ("-c", str(p))),
+        "--timeout",
+        str(BUILDOUT_JUDGE_TIMEOUT_SECS),
+    ]
+
+
 def _default_llmlint_runner(config_paths: list[Path], repo: Path) -> LlmlintResult:
-    """Run ``llmlint -c CONFIG [-c CONFIG ...]``; return the structured result."""
-    try:
-        proc = subprocess.run(
-            [
-                "llmlint",
-                *(arg for p in config_paths for arg in ("-c", str(p))),
-                "--timeout",
-                str(BUILDOUT_JUDGE_TIMEOUT_SECS),
-            ],
-            cwd=repo,
-            capture_output=True,
-            text=True,
-            check=False,
+    """Run the audited repo's own llmlint with ``-c CONFIG [-c CONFIG ...]``.
+
+    The binary is the repository-local one at ``LLMLINT_BIN``, as the repo's recipes run
+    it, with its bundled ``oneharness``. An llmlint on PATH belongs to some other
+    repository (or none), so a missing binary is reported missing, never substituted.
+    The same holds for the bundled ``oneharness``: without it, llmlint would reach
+    whichever ``oneharness`` PATH or an inherited ``LLMLINT_ONEHARNESS_BIN`` names, so
+    an install missing it is an incomplete install, reported missing too.
+    """
+    binary = repo / LLMLINT_BIN
+    if not (binary.is_file() and os.access(binary, os.X_OK)):
+        return LlmlintResult(LLMLINT_MISSING, "", f"no llmlint at {LLMLINT_BIN}")
+    oneharness = repo / LLMLINT_ONEHARNESS_BIN
+    if not (oneharness.is_file() and os.access(oneharness, os.X_OK)):
+        return LlmlintResult(
+            LLMLINT_MISSING, "", f"no bundled oneharness at {LLMLINT_ONEHARNESS_BIN}"
         )
-    except FileNotFoundError:
-        return LlmlintResult(LLMLINT_MISSING, "", "llmlint binary not found on PATH")
+    env = {**os.environ, "LLMLINT_ONEHARNESS_BIN": str(oneharness)}
+    proc = subprocess.run(
+        _llmlint_argv(binary, config_paths),
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     return LlmlintResult(proc.returncode, proc.stdout, proc.stderr)
 
 
@@ -3079,16 +3399,19 @@ def _buildout_findings(rc: int, out: str, err: str, n: int) -> list[Finding]:
             return [
                 Finding(
                     "ERROR",
-                    "llmlint is not installed, so the buildout tier could not run",
-                    "install it (`just setup-llmlint` / scripts/setup-llmlint.sh), "
-                    "or drop --buildout to run only the deterministic checks",
+                    f"llmlint is not installed in this repository ({LLMLINT_BIN}), "
+                    f"so the buildout tier could not run ({err or 'not found'})",
+                    "run the repository's `just setup-llmlint` (scripts/setup-llmlint.sh) "
+                    "to install its pinned llmlint, then re-run — the checker never "
+                    "falls back to an llmlint on PATH — or drop --buildout to run only "
+                    "the deterministic checks",
                 )
             ]
         case 2:
             # A concrete next action first; the raw llmlint stderr is appended as
             # context, never used as the whole fix.
             fix = (
-                "confirm the harness is authenticated (`llmlint doctor`) and the "
+                f"confirm the harness is authenticated (`{LLMLINT_BIN} doctor`) and the "
                 "composition in AGENTS.md is valid, then re-run"
             )
             detail = _trim(err or out)
@@ -3990,6 +4313,7 @@ def audit(repo: Path) -> list[Finding]:
     findings += check_release_pr_auto_merge(repo)
     findings += check_session_setup(repo)
     findings += check_llmlint(repo)
+    findings += check_llmlint_install(repo)
     findings += check_onebudgetspec(repo)
     findings += check_actions_budget_figures(repo)
     for script, suffix in (
@@ -4031,7 +4355,8 @@ def main(argv: list[str]) -> int:
         help="ALSO compose and RUN the one-time llmlint buildout tier (structural "
         "one-time checks) for this repo's stack. Non-deterministic and credentialed "
         "(drives the llmlint harness), so it is opt-in and NOT part of the "
-        "deterministic checks; needs `llmlint` on PATH and the skill's assets.",
+        "deterministic checks; needs the repo's own llmlint (`just setup-llmlint`) "
+        "and the skill's assets.",
     )
     args = parser.parse_args(argv)
 

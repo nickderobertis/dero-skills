@@ -1,0 +1,6 @@
+# The exact release of each tool this repository installs from a pin it shares with CI.
+# scripts/setup-llmlint.sh reads the llmlint-cli line, locally and in every CI job, and
+# installs that release into the gitignored .tools/llmlint/ (the contract in
+# skills/bootstrap/create-repo/references/llmlint.md). Comments start a line, and every
+# other line is NAME=VERSION.
+llmlint-cli=0.4.14

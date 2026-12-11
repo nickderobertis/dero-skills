@@ -325,6 +325,8 @@ def test_the_gate_records_its_wall_clock_and_checks_it_as_a_warning(composed):
     assert ".gate-time.json" in ignored
     # Saved by every `budgets` target, on a developer's machine as well as in CI.
     assert "target/budget-results/" in ignored
+    # The repository's own llmlint, which scripts/setup-llmlint.sh installs there.
+    assert "/.tools/llmlint/" in ignored
     # CI owns the gate: nothing installs a pre-push hook.
     assert not (repo / ".husky").exists()
     assert "pre-push:" not in justfile
@@ -953,6 +955,7 @@ def test_a_repository_ignoring_target_is_not_given_a_second_ignore(tmp_path, lin
     assert ignored.splitlines()[0] == line
     assert "target/budget-results/" not in ignored.splitlines()
     assert ".gate-time.json" in ignored.splitlines()
+    assert "/.tools/llmlint/" in ignored.splitlines()
     again = run(
         [
             "uv",

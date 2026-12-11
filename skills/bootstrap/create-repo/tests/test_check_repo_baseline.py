@@ -13,8 +13,10 @@ subprocess with a stubbed external ``llmlint`` — lives in
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import NamedTuple
@@ -1795,6 +1797,23 @@ def test_run_buildout_passes_committed_config_before_the_temp_one(tmp_path):
     assert len(seen["cfgs"]) == 2  # committed config, then the temp buildout one
 
 
+def test_the_buildout_runs_every_config_in_order_then_its_judge_ceiling(tmp_path):
+    # The configs keep run_buildout's order (committed first, so it wins), and the
+    # buildout's per-judge ceiling rides the CLI flag, the only place it beats the
+    # committed config's own `oneharness.timeout` under first-config-wins.
+    binary = tmp_path / ".tools/llmlint/bin/llmlint"
+    committed, buildout = tmp_path / "llmlint.yml", tmp_path / "buildout-x.yml"
+    assert crb._llmlint_argv(binary, [committed, buildout]) == [
+        str(binary),
+        "-c",
+        str(committed),
+        "-c",
+        str(buildout),
+        "--timeout",
+        "900",
+    ]
+
+
 def test_run_buildout_without_committed_config_runs_the_temp_one_alone(tmp_path):
     # A repo whose ongoing config isn't composed yet still gets the buildout run.
     seen = {}
@@ -1903,3 +1922,339 @@ def test_run_buildout_without_composition_line_is_error(tmp_path):
         repo, SKILL_DIR, llmlint_runner=lambda c, r: (0, "", "")
     )
     assert any("determine the stack" in m for m in levels(findings, "ERROR"))
+
+
+LLMLINT_REFERENCE = SKILL_DIR / "references" / "llmlint.md"
+ASSETS = SKILL_DIR / "assets"
+SHARED_LLMLINT = Path(__file__).resolve().parent / "fixtures" / "shared-llmlint"
+SKILL_LLMLINT_PIN = re.search(
+    r"^llmlint-cli=(\S+)$",
+    (ASSETS / "ci-tool-versions.template").read_text(encoding="utf-8"),
+    re.MULTILINE,
+).group(1)
+# The recipes the shared layouts carry, which the generated justfile replaces.
+FULL_LLMLINT_RECIPES = (
+    "lint-llm:\n    @echo lint-llm\n\n"
+    "lint-llm-diff:\n    @echo lint-llm-diff\n\n"
+    "lint-llm-validate:\n    @echo lint-llm-validate\n"
+)
+assert FULL_LLMLINT_RECIPES in FULL_JUSTFILE
+
+
+def install_contract() -> dict[str, str]:
+    """The `key: value` lines of the contract block references/llmlint.md states."""
+    text = LLMLINT_REFERENCE.read_text(encoding="utf-8")
+    block = text.split("<!-- llmlint-install-contract -->\n```text\n", 1)[1]
+    lines = block.split("```", 1)[0].strip().splitlines()
+    return dict(line.split(": ", 1) for line in lines)
+
+
+def template_llmlint_recipes() -> str:
+    """The llmlint section of assets/justfile.template, as a generated repo has it."""
+    text = (ASSETS / "justfile.template").read_text(encoding="utf-8")
+    start = text.index("# The repository-local llmlint (see")
+    return text[start : text.index("# Optional, but a common addition")]
+
+
+def write_repo_local_llmlint(repo: Path) -> Path:
+    """Give `repo` the llmlint layout the skill now generates, from its real templates."""
+    scripts = repo / "scripts"
+    scripts.mkdir(exist_ok=True)
+    installer = scripts / "setup-llmlint.sh"
+    installer.write_text(
+        (ASSETS / "setup-llmlint.sh.template").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    installer.chmod(0o755)
+    (repo / ".github").mkdir(exist_ok=True)
+    (repo / ".github" / "ci-tool-versions").write_text(
+        f"llmlint-cli={SKILL_LLMLINT_PIN}\n", encoding="utf-8"
+    )
+    (repo / ".gitignore").write_text(
+        f"node_modules/\n{crb.LLMLINT_GITIGNORE}\n", encoding="utf-8"
+    )
+    (repo / "justfile").write_text(
+        FULL_JUSTFILE.replace(FULL_LLMLINT_RECIPES, template_llmlint_recipes()),
+        encoding="utf-8",
+    )
+    return repo
+
+
+def shared_llmlint_error(findings) -> crb.Finding:
+    errors = [
+        f for f in findings if f.level == "ERROR" and "shared home install" in f.message
+    ]
+    assert len(errors) == 1, levels(findings, "ERROR")
+    return errors[0]
+
+
+def assert_is_the_migration_recipe(fix: str) -> None:
+    """Every step an agent needs to move a repository off the shared install."""
+    for step in (
+        "replace scripts/setup-llmlint.sh with the skill's "
+        "assets/setup-llmlint.sh.template",
+        f"`llmlint-cli={SKILL_LLMLINT_PIN}` to .github/ci-tool-versions",
+        "creating the file if it is missing",
+        f"add `{crb.LLMLINT_GITIGNORE}` to .gitignore",
+        "with assets/justfile.template's",
+        f"run `{crb.LLMLINT_BIN}` by path",
+        "nothing appended to GITHUB_PATH",
+        "replace any `Bash(llmlint:*)` grant",
+        "run `just setup-llmlint`",
+    ):
+        assert step in fix, f"the migration fix lacks {step!r}:\n{fix}"
+
+
+def test_the_checker_holds_the_layout_the_reference_states():
+    # One statement of the layout: the checker's constants, and the path this
+    # checkout's own tests run llmlint from, are read back against the reference.
+    import repo_llmlint
+
+    contract = install_contract()
+    assert contract == {
+        "pin-file": crb.LLMLINT_PIN_FILE,
+        "pin-key": crb.LLMLINT_PIN_KEY,
+        "tool-dir": crb.LLMLINT_TOOL_DIR,
+        "uv-tool-dir": crb.LLMLINT_UV_TOOL_DIR,
+        "uv-tool-bin-dir": crb.LLMLINT_UV_TOOL_BIN_DIR,
+        "llmlint-bin": crb.LLMLINT_BIN,
+        "oneharness-bin": crb.LLMLINT_ONEHARNESS_BIN,
+        "gitignore": crb.LLMLINT_GITIGNORE,
+        "recipes": " ".join(crb.LLMLINT_RECIPES),
+    }
+    assert repo_llmlint.LLMLINT_BIN == repo_llmlint.REPO_ROOT / contract["llmlint-bin"]
+    assert crb.skill_llmlint_pin() == SKILL_LLMLINT_PIN
+
+
+def test_the_repository_local_layout_the_skill_generates_passes(tmp_path):
+    findings = crb.audit(write_repo_local_llmlint(make_repo(tmp_path)))
+    assert not crb.has_errors(findings), levels(findings, "ERROR")
+    assert (
+        f"llmlint is the repository's own (.tools/llmlint, "
+        f"llmlint-cli={SKILL_LLMLINT_PIN} pinned in .github/ci-tool-versions)"
+    ) in levels(findings, "OK")
+
+
+@pytest.mark.parametrize(
+    "installer",
+    ["previous-template.sh", "floor-only.sh", "oneharness-ceiling.sh"],
+    ids=["the skill's previous template", "floor only", "oneharness ceiling"],
+)
+def test_a_shared_home_installer_is_refused_with_the_migration_recipe(
+    tmp_path, installer
+):
+    repo = write_repo_local_llmlint(make_repo(tmp_path))
+    (repo / "scripts" / "setup-llmlint.sh").write_text(
+        (SHARED_LLMLINT / installer).read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    error = shared_llmlint_error(crb.audit(repo))
+    assert (
+        "scripts/setup-llmlint.sh: `uv tool install` of llmlint-cli into uv's user "
+        "tool directory"
+    ) in error.message
+    assert_is_the_migration_recipe(error.fix)
+
+
+def test_an_nx_target_on_the_home_bin_path_is_refused(tmp_path):
+    repo = write_repo_local_llmlint(make_repo(tmp_path))
+    project = repo / "tests" / "llmlint" / "project.json"
+    project.parent.mkdir(parents=True)
+    project.write_text(
+        '{"name": "llmlint-tier", "targets": {"validate": {"command": '
+        '"PATH=\\"$HOME/.local/bin:$PATH\\" llmlint validate"}, "lint-llm": '
+        '{"options": {"command": "llmlint"}}}}',
+        encoding="utf-8",
+    )
+    error = shared_llmlint_error(crb.audit(repo))
+    assert (
+        "tests/llmlint/project.json `validate`: $HOME/.local/bin on llmlint's PATH"
+    ) in error.message
+    assert (
+        "tests/llmlint/project.json `lint-llm`: runs a bare `llmlint` from PATH"
+    ) in error.message
+    assert_is_the_migration_recipe(error.fix)
+
+
+def test_only_llmlint_in_command_position_counts_as_a_bare_run(tmp_path):
+    repo = write_repo_local_llmlint(make_repo(tmp_path))
+    project = repo / "tests" / "llmlint" / "project.json"
+    project.parent.mkdir(parents=True)
+    targets = {
+        "mention": "echo llmlint is repository-local",
+        "quoted": "'llmlint' validate",
+        "lookup": "command -v llmlint >/dev/null && echo found",
+        "substituted": "echo $(llmlint --version)",
+        "by-path": ".tools/llmlint/bin/llmlint validate",
+    }
+    project.write_text(
+        json.dumps(
+            {
+                "name": "llmlint-tier",
+                "targets": {
+                    name: {"command": command} for name, command in targets.items()
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    error = shared_llmlint_error(crb.audit(repo))
+    flagged = {
+        name
+        for name in targets
+        if f"`{name}`: runs a bare `llmlint` from PATH" in error.message
+    }
+    assert flagged == {"quoted", "lookup", "substituted"}
+
+
+def test_a_recipe_on_the_home_bin_path_is_refused(tmp_path):
+    repo = write_repo_local_llmlint(make_repo(tmp_path))
+    justfile = repo / "justfile"
+    justfile.write_text(
+        justfile.read_text(encoding="utf-8")
+        + '\nlint-extra *args:\n    PATH="$HOME/.local/bin:$PATH" llmlint {{args}}\n',
+        encoding="utf-8",
+    )
+    error = shared_llmlint_error(crb.audit(repo))
+    assert "justfile `lint-extra`: $HOME/.local/bin on its PATH" in error.message
+    assert_is_the_migration_recipe(error.fix)
+
+
+def test_the_previous_template_layout_is_refused_at_every_site(tmp_path):
+    # The whole layout the skill used to generate: its installer, its recipes running
+    # a bare `llmlint`, its bare grant, and its CI step appending ~/.local/bin.
+    repo = make_repo(tmp_path)
+    (repo / "scripts" / "setup-llmlint.sh").write_text(
+        (SHARED_LLMLINT / "previous-template.sh").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    old_justfile = (SHARED_LLMLINT / "previous-template.justfile").read_text(
+        encoding="utf-8"
+    )
+    old_recipes = old_justfile[old_justfile.index("# Install/refresh the llmlint") :]
+    (repo / "justfile").write_text(
+        FULL_JUSTFILE.replace(FULL_LLMLINT_RECIPES, old_recipes), encoding="utf-8"
+    )
+    (repo / ".claude" / "settings.json").write_text(
+        (SHARED_LLMLINT / "previous-template.settings.json").read_text(
+            encoding="utf-8"
+        ),
+        encoding="utf-8",
+    )
+    (repo / ".github" / "workflows" / "ci.yml").write_text(
+        GATE_WORKFLOW
+        + "      - name: Install oneharness and llmlint\n"
+        + "        run: |\n"
+        + "          ./scripts/setup-llmlint.sh\n"
+        + '          echo "$HOME/.local/bin" >> "$GITHUB_PATH"\n',
+        encoding="utf-8",
+    )
+    error = shared_llmlint_error(crb.audit(repo))
+    for site in (
+        "scripts/setup-llmlint.sh: `uv tool install` of llmlint-cli",
+        "justfile `lint-llm`: runs a bare `llmlint` from PATH",
+        "justfile `lint-llm-validate`: runs a bare `llmlint` from PATH",
+        "justfile `lint-llm-diff`: runs a bare `llmlint` from PATH",
+        ".github/workflows/ci.yml: a llmlint step puts $HOME/.local/bin",
+        ".claude/settings.json: grants a bare `Bash(llmlint:*)`",
+    ):
+        assert site in error.message, error.message
+    assert_is_the_migration_recipe(error.fix)
+
+    # Recovery: following the fix as written leaves no shared site.
+    write_repo_local_llmlint(repo)
+    (repo / ".claude" / "settings.json").write_text(
+        (ASSETS / "claude-settings.json.template").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    (repo / ".github" / "workflows" / "ci.yml").write_text(
+        GATE_WORKFLOW
+        + "      - name: Install oneharness and llmlint\n"
+        + "        run: ./scripts/setup-llmlint.sh\n",
+        encoding="utf-8",
+    )
+    findings = crb.audit(repo)
+    assert not any("shared home install" in m for m in levels(findings, "ERROR"))
+    assert any("llmlint is the repository's own" in m for m in levels(findings, "OK"))
+
+
+def test_a_repository_local_installer_without_its_pin_is_refused(tmp_path):
+    repo = write_repo_local_llmlint(make_repo(tmp_path))
+    (repo / ".github" / "ci-tool-versions").write_text(
+        "just=1.59.0\n", encoding="utf-8"
+    )
+    errors = levels(crb.audit(repo), "ERROR")
+    assert any(
+        ".github/ci-tool-versions pins no llmlint release" in m for m in errors
+    ), errors
+
+
+def test_a_repository_local_install_left_tracked_is_refused(tmp_path):
+    repo = write_repo_local_llmlint(make_repo(tmp_path))
+    (repo / ".gitignore").write_text("node_modules/\n", encoding="utf-8")
+    errors = levels(crb.audit(repo), "ERROR")
+    assert any(".tools/llmlint/ (the repository-local llmlint)" in m for m in errors)
+
+
+def test_buildout_reports_missing_rather_than_running_an_llmlint_from_path(tmp_path):
+    # Another repository's llmlint is first on PATH; this one has none of its own.
+    repo = write_repo_local_llmlint(_buildout_repo(tmp_path / "repo"))
+    decoy_dir = tmp_path / "decoy"
+    decoy_dir.mkdir()
+    calls = tmp_path / "decoy-calls.log"
+    decoy = decoy_dir / "llmlint"
+    decoy.write_text(
+        f'#!/usr/bin/env bash\necho "$*" >> "{calls}"\nexit 0\n', encoding="utf-8"
+    )
+    decoy.chmod(0o755)
+    env = {**os.environ, "PATH": f"{decoy_dir}{os.pathsep}{os.environ['PATH']}"}
+    result = subprocess.run(
+        ["uv", "run", "--script", str(SCRIPT), str(repo), "--buildout"],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert (
+        "llmlint is not installed in this repository (.tools/llmlint/bin/llmlint)"
+        in result.stderr
+    )
+    assert "run the repository's `just setup-llmlint`" in result.stderr
+    assert not calls.exists(), calls.read_text(encoding="utf-8")
+
+
+# Pin files whose reading the installer and the checker must agree on, malformed and
+# ambiguous ones included: a checker that accepts a pin the installer refuses would
+# approve a repository whose installer installs nothing.
+PIN_FILE_CASES = [
+    "llmlint-cli=0.4.14\n",
+    "just=1.59.0\nllmlint-cli=0.4.14\r\n",
+    " llmlint-cli=0.4.14\n",
+    "llmlint-cli = 0.4.14\n",
+    "llmlint-cli=0.4.14 \n",
+    "llmlint-cli=latest\n",
+    "llmlint-cli=0.4_14\n",
+    "llmlint-cli=0.4.١4\n",
+    "llmlint-cli=v0.4.14\nllmlint-cli=0.4.13\n",
+    "llmlint-cli=0.4.14rc1+local.2\n",
+    "llmlint-cli=\n",
+    "",
+]
+
+
+@pytest.mark.parametrize("pins", PIN_FILE_CASES)
+def test_the_checker_reads_the_pin_exactly_as_the_installer_does(tmp_path, pins):
+    # The installer's own read_pin, cut from the template and run in bash as written.
+    template = (ASSETS / "setup-llmlint.sh.template").read_text(encoding="utf-8")
+    read_pin = re.search(r"^read_pin\(\) \{\n.*?^\}\n", template, re.M | re.S)
+    assert read_pin, "assets/setup-llmlint.sh.template no longer defines read_pin()"
+    pin_file = tmp_path / ".github" / "ci-tool-versions"
+    pin_file.parent.mkdir()
+    pin_file.write_text(pins, encoding="utf-8", newline="")
+    installer = subprocess.run(
+        ["bash", "-c", read_pin.group(0) + "read_pin", "read_pin"],
+        env={**os.environ, "PIN_FILE": str(pin_file), "LC_ALL": "C.UTF-8"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (crb.repo_llmlint_pin(tmp_path) or "") == installer.stdout.strip()

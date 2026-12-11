@@ -143,3 +143,143 @@ def test_no_untrusted_event_data_is_interpolated_into_a_shell(ci_workflow):
         if "${{ github.event" in line or "${{ inputs" in line
     ]
     assert offenders == []
+
+
+# The llmlint install the skill generates is the repository's own (the contract in
+# references/llmlint.md). The CI workflow and justfile are read as the composer renders
+# them into a repository; the settings are copied verbatim, so the asset is that copy.
+
+
+@pytest.fixture(scope="module")
+def composed(tmp_path_factory) -> Path:
+    from ci_cd_shape import compose
+
+    return compose(tmp_path_factory.mktemp("composed") / "repo", language="typescript")
+
+
+@pytest.fixture(scope="module")
+def contract() -> dict[str, str]:
+    from test_check_repo_baseline import install_contract
+
+    return install_contract()
+
+
+def recipe_lines(justfile: str, name: str) -> list[str]:
+    """The non-comment body lines of the recipe whose header starts `name`."""
+    lines = justfile.splitlines()
+    start = next(
+        i for i, line in enumerate(lines) if line.startswith((f"{name} ", f"{name}:"))
+    )
+    body: list[str] = []
+    for line in lines[start + 1 :]:
+        if not line.startswith("    "):
+            break
+        if not line.strip().startswith("#"):
+            body.append(line.strip())
+    return body
+
+
+def test_the_composed_ci_installs_and_runs_the_repositorys_own_llmlint(composed):
+    workflows = list((composed / ".github" / "workflows").glob("*.yml"))
+    assert workflows
+    for path in workflows:
+        text = path.read_text(encoding="utf-8")
+        # Nothing adds the shared home bin directory to a job's PATH.
+        assert ".local/bin" not in text, path.name
+        assert "LLMLINT_CLI_VERSION" not in text, path.name
+    lint = job_block(
+        (composed / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"),
+        "lint",
+    )
+    # Installed through the repository's own installer, which reads the pin file the
+    # same job reads its tool versions from.
+    assert "        run: ./scripts/setup-llmlint.sh" in lint.splitlines()
+    # Run only through the recipes: every shell command naming llmlint is one of these
+    # (a message the job prints about llmlint runs nothing).
+    llmlint_lines = {
+        line.strip()
+        for line in run_step_lines(lint)
+        if ("llmlint" in line or "lint-llm" in line)
+        and not line.strip().startswith(("echo ", '"'))
+    }
+    assert llmlint_lines == {
+        "run: ./scripts/setup-llmlint.sh",
+        "run: just lint-llm-validate --diff-base origin/main",
+        "just lint-llm-diff origin/main",
+    }
+    installer = (ASSETS / "setup-llmlint.sh.template").read_text(encoding="utf-8")
+    assert 'PIN_FILE="$ROOT/.github/ci-tool-versions"' in installer
+    pins = (composed / ".github" / "ci-tool-versions").read_text(encoding="utf-8")
+    assert "\nllmlint-cli=0.4.14\n" in pins
+
+
+def test_the_composed_justfile_runs_the_repository_local_llmlint(composed, contract):
+    justfile = (composed / "justfile").read_text(encoding="utf-8")
+    llmlint_bin = contract["llmlint-bin"]
+    oneharness_bin = contract["oneharness-bin"]
+    assert f'\nllmlint := justfile_directory() / "{llmlint_bin}"\n' in justfile
+    assert (
+        "\nexport LLMLINT_ONEHARNESS_BIN := justfile_directory() / "
+        f'"{oneharness_bin}"\n'
+    ) in justfile
+    import test_check_repo_baseline as unit
+
+    for recipe in ("lint-llm", "lint-llm-validate", "lint-llm-diff"):
+        body = recipe_lines(justfile, recipe)
+        # The presence check and the run both name the binary by its path.
+        assert body[0].startswith("@[ -x {{quote(llmlint)}} ] || {"), recipe
+        assert body[1].startswith("{{quote(llmlint)}} "), recipe
+        assert not any(unit.crb.runs_bare_llmlint(line) for line in body), recipe
+        assert not any(".local/bin" in line for line in body), recipe
+    assert recipe_lines(justfile, "setup-llmlint") == ["./scripts/setup-llmlint.sh"]
+
+
+def test_the_composed_lint_llm_diff_refuses_a_base_that_is_not_a_plain_ref(composed):
+    import subprocess
+
+    def dry_run(base: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["just", "--dry-run", "lint-llm-diff", base],
+            cwd=composed,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    ok = dry_run("v1.2.3")
+    assert ok.returncode == 0, ok.stderr
+    assert '--diff-base "v1.2.3"' in ok.stderr, ok.stderr
+    for hostile in ('main";id;"', "main;id", "$(id)"):
+        refused = dry_run(hostile)
+        assert refused.returncode != 0, hostile
+        assert "--diff-base must be a plain git ref or SHA" in refused.stderr
+
+
+def test_the_settings_run_the_installer_and_grant_no_bare_llmlint():
+    import json
+
+    settings = json.loads(
+        (ASSETS / "claude-settings.json.template").read_text(encoding="utf-8")
+    )
+    commands = [
+        hook["command"]
+        for entry in settings["hooks"]["SessionStart"]
+        for hook in entry["hooks"]
+    ]
+    assert commands == ['bash "$CLAUDE_PROJECT_DIR/scripts/session-setup.sh"']
+    # The session provisioner the hook runs hands off to the llmlint installer.
+    session_setup = (ASSETS / "session-setup.sh.template").read_text(encoding="utf-8")
+    assert 'setup_llmlint="$(dirname "$0")/setup-llmlint.sh"' in session_setup
+    assert '"$setup_llmlint"' in session_setup
+    grants = settings["permissions"]["allow"]
+    bare = [g for g in grants if g.removeprefix("Bash(").startswith("llmlint")]
+    assert bare == []
+    assert "Bash(just lint-llm-validate:*)" in grants
+    assert "Bash(./.tools/llmlint/bin/llmlint:*)" in grants
+
+
+def test_the_ci_tool_versions_template_pins_llmlint_0_4_14():
+    pins = (ASSETS / "ci-tool-versions.template").read_text(encoding="utf-8")
+    assert [line for line in pins.splitlines() if line.startswith("llmlint-cli=")] == [
+        "llmlint-cli=0.4.14"
+    ]

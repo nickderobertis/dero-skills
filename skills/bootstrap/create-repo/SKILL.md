@@ -158,8 +158,9 @@ clone, run one command, and trust.
 
    It is silent on success and, on failure, names each missing invariant with a
    suggested fix. Pass `--buildout` to also run the one-time llmlint buildout tier
-   (the structural checks the deterministic pass can't express; needs `llmlint` on
-   PATH), and run `setup_github_governance.py --verify` to confirm the
+   (the structural checks the deterministic pass can't express; needs the
+   repository's own llmlint, installed by `just setup-llmlint` — it never falls
+   back to one on PATH), and run `setup_github_governance.py --verify` to confirm the
    repo-side branch protection the filesystem can't see. The repo is not done until
    `just upgrade`, the checker with `--buildout`, and the governance `--verify` all
    pass — fix failures, don't narrate them.
@@ -494,8 +495,14 @@ composer's `--intersection` choices automatically.
   [`references/llmlint.md`](./references/llmlint.md).
 - [`assets/setup-llmlint.sh.template`](./assets/setup-llmlint.sh.template) — drop
   at `scripts/setup-llmlint.sh` (idempotent toolchain install, wired into the
-  SessionStart hook). The merge-base-scoped lint the `llmlint` CI check runs needs
-  no wrapper script — the `lint-llm-diff` justfile recipe calls
+  SessionStart hook). It installs the `llmlint-cli=` release pinned in
+  `.github/ci-tool-versions` (from
+  [`assets/ci-tool-versions.template`](./assets/ci-tool-versions.template)) into
+  the repository's gitignored `.tools/llmlint/`, never the shared `~/.local/bin`,
+  and every recipe, target and CI step runs that binary by path — the contract is
+  in [`references/llmlint.md`](./references/llmlint.md). The merge-base-scoped lint
+  the `llmlint` CI check runs needs no wrapper script — the `lint-llm-diff`
+  justfile recipe calls the repository's
   `llmlint --diff --diff-base "origin/main"` directly (a plain ref is
   three-dot/merge-base; llmlint >= 0.3.11 selects the changed files itself), and
   the `lint-llm-validate` recipe runs the deterministic `validate` gate CI does
@@ -519,7 +526,8 @@ composer's `--intersection` choices automatically.
   llmlint tier — going past presence (placeholder recipes, a `check` that skips
   `test`, a do-nothing CI file all fail). `--help` lists the checks; `--buildout`
   additionally *runs* the one-time llmlint buildout tier for the recorded stack
-  (non-deterministic, needs `llmlint` on PATH, so it is opt-in). Silent on success.
+  (non-deterministic, needs the repository's own `.tools/llmlint` install, so it
+  is opt-in). Silent on success.
 - [`scripts/setup_github_governance.py`](./scripts/setup_github_governance.py) —
   applies (or, with `--verify`, reads back) the merge model + branch protection
   from the "Repository settings" section of

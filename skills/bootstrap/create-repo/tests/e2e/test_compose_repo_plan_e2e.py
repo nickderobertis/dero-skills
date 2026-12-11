@@ -14,13 +14,13 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import subprocess
 from pathlib import Path
 from typing import TypedDict
 
 import pytest
 from ci_cd_shape import compose
+from repo_llmlint import MISSING, repo_llmlint
 
 SKILL_DIR = Path(__file__).resolve().parents[2]
 SCRIPT = SKILL_DIR / "scripts" / "compose_repo_plan.py"
@@ -562,11 +562,8 @@ def test_plan_without_releasing_keeps_ci_tiers_and_drops_the_release_half(tmp_pa
 # there. A fragment that stops being wired, or a rule that stops being defined,
 # both fail here.
 
-LLMLINT = shutil.which("llmlint")
-requires_llmlint = pytest.mark.skipif(
-    LLMLINT is None,
-    reason="needs the `llmlint` binary that `just bootstrap` installs",
-)
+LLMLINT = repo_llmlint()
+requires_llmlint = pytest.mark.skipif(LLMLINT is None, reason=MISSING)
 
 _PIN_PREFIX = (
     "https://raw.githubusercontent.com/nickderobertis/dero-skills/main/"

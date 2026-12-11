@@ -134,9 +134,15 @@ upgrade:
 session-setup:
     ./scripts/session-setup.sh
 
-# Install/refresh the llmlint toolchain (oneharness + llmlint). Idempotent. Runs
-# automatically via the SessionStart hook (through session-setup); this is the
-# manual entry point for a plain terminal.
+# The repository-local llmlint (see the create-repo skill's references/llmlint.md).
+# LLMLINT_ONEHARNESS_BIN keeps it on the `oneharness` it was installed with, which
+# llmlint would otherwise trade for any `oneharness` found on PATH.
+llmlint := justfile_directory() / ".tools/llmlint/bin/llmlint"
+export LLMLINT_ONEHARNESS_BIN := justfile_directory() / ".tools/llmlint/bin/oneharness"
+
+# Install/refresh the llmlint toolchain (oneharness + llmlint) into .tools/llmlint at
+# the pinned release. Idempotent. Runs automatically via the SessionStart hook
+# (through session-setup); this is the manual entry point for a plain terminal.
 setup-llmlint:
     ./scripts/setup-llmlint.sh
 
@@ -146,8 +152,8 @@ setup-llmlint:
 # composed `llmlint.yml`. In a terminal run `just setup-llmlint` once first. See
 # references/llmlint.md.
 lint-llm *paths:
-    @command -v llmlint >/dev/null 2>&1 || { echo "llmlint not installed — run 'just setup-llmlint' (see references/llmlint.md)"; exit 1; }
-    llmlint {{paths}}
+    @[ -x {{quote(llmlint)}} ] || { echo "llmlint not installed at .tools/llmlint/bin/llmlint — run 'just setup-llmlint' (see references/llmlint.md)"; exit 1; }
+    {{quote(llmlint)}} {{paths}}
 
 # Fast, deterministic llmlint gate — NO model calls, no harness credential. Runs
 # every static check in one pass: config structure, `llmlint: ignore` directives
@@ -156,8 +162,8 @@ lint-llm *paths:
 # locally before pushing a config edit. Pass `--diff-base origin/main` to scope the
 # version-bump check to the branch's changes.
 lint-llm-validate *args:
-    @command -v llmlint >/dev/null 2>&1 || { echo "llmlint not installed — run 'just setup-llmlint' (see references/llmlint.md)"; exit 1; }
-    llmlint validate {{args}}
+    @[ -x {{quote(llmlint)}} ] || { echo "llmlint not installed at .tools/llmlint/bin/llmlint — run 'just setup-llmlint' (see references/llmlint.md)"; exit 1; }
+    {{quote(llmlint)}} validate {{args}}
 
 # llmlint scoped to the files this branch changed since it forked from main. A
 # plain `--diff-base <ref>` uses three-dot/merge-base semantics (the `BASE...HEAD`
@@ -166,9 +172,11 @@ lint-llm-validate *args:
 # (skipping empty diffs) and the judge to the changed lines, so a PR is judged on
 # what it introduced. This is the blocking `llmlint` PR check; run it locally
 # before pushing. BASE defaults to origin/main (fetch it first if your clone lacks
-# it).
+# it). It is interpolated into a shell command, so anything but a plain git ref or
+# SHA is refused here rather than handed to a shell.
 lint-llm-diff base="origin/main" *args:
-    llmlint --diff --diff-base "{{base}}" {{args}}
+    @[ -x {{quote(llmlint)}} ] || { echo "llmlint not installed at .tools/llmlint/bin/llmlint — run 'just setup-llmlint' (see references/llmlint.md)"; exit 1; }
+    {{quote(llmlint)}} --diff --diff-base "{{ if base =~ '^[A-Za-z0-9._/-]+$' { base } else { error("--diff-base must be a plain git ref or SHA — letters, digits and . _ / - only; got: " + base) } }}" {{args}}
 
 # Optional, but a common addition: a diagnostics recipe so `check` can stay
 # quiet on success. Push environment/version reporting here (toolchain versions,

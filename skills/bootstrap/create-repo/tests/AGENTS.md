@@ -16,6 +16,12 @@ for the tiers it can reach:
   each property of the composed cache shape away in turn: add a mutation with a property.
   Its warm journey runs a composed workspace's real `just ci-warm` and `just ci-test`, so that
   tier needs cargo on PATH and fails without it.
+  `e2e/test_repo_local_llmlint_e2e.py` runs a composed repository's real
+  `setup-llmlint` and llmlint recipes under `llmlint_isolation.isolated_host`: a
+  temp `HOME` whose `~/.local/bin/llmlint` is a decoy first on PATH, and a doubled
+  `claude` named by path (`ONEHARNESS_BIN_CLAUDE_CODE` — Nx puts node's bin, and a
+  real `claude`, ahead of PATH), so no judge is ever paid for. Any journey that
+  runs llmlint should use the same host and assert the decoy untouched.
   `test_onebudgetspec_release.py` holds what the skill
   restates of onebudgetspec, Nx and `bun.lock` to the installed releases' own
   README, schema and lockfile, so that drift gate runs here too.

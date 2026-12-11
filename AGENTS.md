@@ -75,7 +75,7 @@ thing the graph exists to prevent.
 
 - `just bootstrap` — set up from a clean clone: one install per ecosystem, never
   one per project (`bun install`, `uv sync` against the single root `uv.lock`,
-  plus the uv-installed `llmlint` + `shellcheck` the gate's targets shell out to).
+  plus the `shellcheck` uv tool and the pinned, gitignored `.tools/llmlint/`).
   Also activates the husky `commit-msg` hook.
 - `just check` — the gate at the **affected** tier: `nx affected` over
   `format-check lint validate smoke test`, which is the whole of the previous flat
@@ -103,8 +103,8 @@ thing the graph exists to prevent.
 - `just upgrade` — upgrade dependencies, then re-run `just check`.
 
 The gate runs **through Nx**, so `uv`, `node` and `bun` are all clean-clone
-prerequisites, alongside the `uv tool` binaries `bootstrap` installs (`llmlint`,
-`shellcheck`). Pins live in `.tool-versions`, kept in lockstep with CI by `just
+prerequisites, alongside `shellcheck` and the repository-local `llmlint`
+`bootstrap` installs. Pins live in `.tool-versions`, kept in lockstep with CI by `just
 check-versions`; how to provision them, and why a cloud session needs
 `session-setup`, is in [`docs/dev-toolchain.md`](docs/dev-toolchain.md).
 

@@ -237,10 +237,11 @@ jobs:
           bun pm bin -g >> "$GITHUB_PATH"
           printenv OPENAI_API_KEY | bunx codex login --with-api-key
 
+      # Into this repository's own .tools/llmlint at the .github/ci-tool-versions pin, the
+      # same script and release `just bootstrap` and a session install; the recipes below
+      # run it by that path, so nothing is added to the job's PATH.
       - name: Install llmlint toolchain (oneharness + llmlint)
-        run: |
-          just setup-llmlint
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        run: just setup-llmlint
 
       # The model-free half of the tier, scoped to the branch's changes. `just
       # check` runs the unscoped `llmlint validate` through the `llmlint-tier`

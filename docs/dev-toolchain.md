@@ -2,12 +2,17 @@
 
 `just check` runs through Nx, so this repo's gate needs three runtimes, not one:
 `uv` (Python), `node` (the runtime Nx and semantic-release run on) and `bun` (the
-package manager and script runner). Two further binaries are installed by `just
-bootstrap` through `uv tool`, because gate targets shell out to them directly:
+package manager and script runner). `just bootstrap` installs two further
+binaries, because gate targets shell out to them directly:
 
 - **`llmlint`** — the deterministic, model-free `llmlint validate` that the
   `llmlint-tier` project's `validate` target runs. No harness token needed.
-- **`shellcheck`** (from `shellcheck-py`) — the `lint` target of the two shell
+  `scripts/setup-llmlint.sh` installs it into the gitignored `.tools/llmlint/`, at
+  the `llmlint-cli=` line of `.github/ci-tool-versions`, which CI installs too. Every
+  recipe and target runs it by that path, so another repository's llmlint on the
+  host never judges this one (the contract in the create-repo skill's
+  `references/llmlint.md`). To change the release, edit that line.
+- **`shellcheck`** (from `shellcheck-py`, through `uv tool`) — the `lint` target of the two shell
   projects, `authoring-scripts` and `consumer-bootstrap`.
 
 The gate also needs the **`gh`** CLI on `PATH`, without credentials: the additive
