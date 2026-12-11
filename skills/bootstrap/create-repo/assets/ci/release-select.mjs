@@ -38,6 +38,17 @@ function fail(problem, next, status = 1) {
 const root = fileURLToPath(new URL('..', import.meta.url));
 const realRoot = realpathSync(root);
 
+// The absolute path of a file this reads or writes, refused where it — or a symlinked parent —
+// resolves outside the checkout, so nothing outside it is ever read as or rewritten for it.
+function own(path) {
+  const absolute = join(root, path);
+  const real = existsSync(absolute) ? relative(realRoot, realpathSync(absolute)) : '';
+  if (real === '..' || real.startsWith(`..${sep}`) || isAbsolute(real)) {
+    fail(`${path} resolves to ${realpathSync(absolute)}, not a file inside the repository`, 'replace the symlink with the file itself');
+  }
+  return absolute;
+}
+
 function run(command, args, problem, next, env = {}) {
   const done = spawnSync(command, args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...env } });
   if (done.error || done.status !== 0) {
@@ -52,7 +63,7 @@ const git = (args, problem, next) => run('git', args, problem, next);
 function readToml(relative) {
   try {
     // llmlint: ignore[scripts_runtime_independent] Node ships no TOML parser, and every manifest this reads but package.json is TOML; the composed release-plz.yml installs the pinned bun (oven-sh/setup-bun) and launches this as `bun scripts/release-select.mjs`, the shape's JS runner, so its parser is part of the runtime the consumer is given rather than a second, hand-written TOML grammar here.
-    return Bun.TOML.parse(readFileSync(join(root, relative), 'utf8'));
+    return Bun.TOML.parse(readFileSync(own(relative), 'utf8'));
   } catch (error) {
     fail(`${relative} is not readable TOML (${error.message})`, 'fix it, then rerun');
   }
@@ -60,7 +71,7 @@ function readToml(relative) {
 
 function readJson(relative) {
   try {
-    return JSON.parse(readFileSync(join(root, relative), 'utf8'));
+    return JSON.parse(readFileSync(own(relative), 'utf8'));
   } catch (error) {
     fail(`${relative} is not readable JSON (${error.message})`, 'fix it, then rerun');
   }
@@ -135,15 +146,7 @@ function optional(path, field, value, type) {
 
 // Which of a project's manifests publish, by compose_repo_plan.py's published_paths() rules.
 function publishedManifests(projectRoot) {
-  // Each manifest by its real path too: one symlinked out of the checkout is never rewritten.
-  const at = (file) => {
-    const path = projectRoot === '.' ? file : `${projectRoot}/${file}`;
-    const real = existsSync(join(root, path)) ? relative(realRoot, realpathSync(join(root, path))) : '';
-    if (real === '..' || real.startsWith(`..${sep}`) || isAbsolute(real)) {
-      fail(`${path} resolves to ${realpathSync(join(root, path))}, not a file inside the repository`, 'replace the symlink with the manifest itself');
-    }
-    return path;
-  };
+  const at = (file) => (projectRoot === '.' ? file : `${projectRoot}/${file}`);
   const skipped = (kind) => projectRoot.split('/').some((part) => SKIPPED_PARTS[kind].has(part));
   const manifests = [];
   if (!skipped('cargo') && existsSync(join(root, at('Cargo.toml')))) {
@@ -252,7 +255,7 @@ function releasePlzLevel(binary, published) {
 }
 
 function setTomlVersion(path, table, version) {
-  const lines = readFileSync(join(root, path), 'utf8').split('\n');
+  const lines = readFileSync(own(path), 'utf8').split('\n');
   let inside = false;
   let set = false;
   for (const [index, line] of lines.entries()) {
@@ -263,7 +266,7 @@ function setTomlVersion(path, table, version) {
       set = true;
     }
   }
-  if (set) writeFileSync(join(root, path), lines.join('\n'));
+  if (set) writeFileSync(own(path), lines.join('\n'));
   return set;
 }
 
@@ -275,11 +278,11 @@ function moveManifests(published, version) {
     for (const { kind, path } of manifests) {
       if (path === 'Cargo.toml' || manifestVersion(kind, path).inherits) continue;
       if (kind === 'npm') {
-        const text = readFileSync(join(root, path), 'utf8');
+        const text = readFileSync(own(path), 'utf8');
         const data = JSON.parse(text);
         data.version = version;
         const indent = /^\{\r?\n([ \t]+)/.exec(text)?.[1] ?? '  ';
-        writeFileSync(join(root, path), `${JSON.stringify(data, null, indent)}\n`);
+        writeFileSync(own(path), `${JSON.stringify(data, null, indent)}\n`);
       } else if (!setTomlVersion(path, kind === 'cargo' ? 'package' : 'project', version)) {
         fail(`${path} states its version in no literal \`version = "..."\` line`, 'write it as one, then rerun');
       }
@@ -313,7 +316,7 @@ function writeChangelog(tag, version, commits) {
   let section = `## [${version}] - ${today}\n`;
   for (const group of Object.keys(groups).sort()) section += `\n### ${group}\n\n${groups[group].join('\n')}\n`;
   if (!Object.keys(groups).length) section += `\nThe crates release-plz versioned since ${tag}.\n`;
-  const path = join(root, 'CHANGELOG.md');
+  const path = own('CHANGELOG.md');
   const current = existsSync(path) ? readFileSync(path, 'utf8') : '# Changelog\n';
   const at = current.search(/^## /m);
   const updated = at === -1 ? `${current.replace(/\n*$/, '\n')}\n${section}` : `${current.slice(0, at)}${section}\n${current.slice(at)}`;

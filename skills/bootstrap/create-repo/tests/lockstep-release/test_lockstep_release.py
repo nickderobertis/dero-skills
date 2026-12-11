@@ -559,18 +559,21 @@ def test_a_malformed_manifest_is_refused_naming_it(lockstep, files, problem):
     assert problem in selected.stderr
 
 
-def test_a_manifest_symlinked_out_of_the_checkout_is_refused_untouched(lockstep):
-    outside = lockstep.root / "outside-package.json"
-    outside.write_text('{"name": "@demo/plugin", "version": "0.1.0"}\n')
-    manifest = lockstep.repo / "js/plugin/package.json"
-    manifest.unlink()
-    manifest.symlink_to(outside)
-    lockstep.land("feat(plugin): report durations")
+@pytest.mark.parametrize("path", ["js/plugin/package.json", "CHANGELOG.md"])
+def test_a_file_symlinked_out_of_the_checkout_is_refused_untouched(lockstep, path):
+    outside = lockstep.root / "outside"
+    original = (lockstep.repo / path).read_text()
+    outside.write_text(original)
+    (lockstep.repo / path).unlink()
+    (lockstep.repo / path).symlink_to(outside)
+    lockstep.land("chore: link a file")
+    lockstep.change("npm", "feat(plugin): report durations")
     selected = lockstep.select()
     assert selected.returncode == 1
-    assert "js/plugin/package.json resolves to" in selected.stderr
-    assert "not a file inside the repository" in selected.stderr
-    assert outside.read_text() == '{"name": "@demo/plugin", "version": "0.1.0"}\n'
+    assert f"{path} resolves to {outside}, not a file inside the repository" in (
+        selected.stderr
+    )
+    assert outside.read_text() == original
 
 
 def test_a_workspace_without_a_root_cargo_toml_is_an_invalid_invocation(lockstep):
