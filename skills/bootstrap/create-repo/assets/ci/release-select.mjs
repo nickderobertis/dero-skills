@@ -135,7 +135,15 @@ function optional(path, field, value, type) {
 
 // Which of a project's manifests publish, by compose_repo_plan.py's published_paths() rules.
 function publishedManifests(projectRoot) {
-  const at = (file) => (projectRoot === '.' ? file : `${projectRoot}/${file}`);
+  // Each manifest by its real path too: one symlinked out of the checkout is never rewritten.
+  const at = (file) => {
+    const path = projectRoot === '.' ? file : `${projectRoot}/${file}`;
+    const real = existsSync(join(root, path)) ? relative(realRoot, realpathSync(join(root, path))) : '';
+    if (real === '..' || real.startsWith(`..${sep}`) || isAbsolute(real)) {
+      fail(`${path} resolves to ${realpathSync(join(root, path))}, not a file inside the repository`, 'replace the symlink with the manifest itself');
+    }
+    return path;
+  };
   const skipped = (kind) => projectRoot.split('/').some((part) => SKIPPED_PARTS[kind].has(part));
   const manifests = [];
   if (!skipped('cargo') && existsSync(join(root, at('Cargo.toml')))) {
@@ -161,7 +169,6 @@ function publishedManifests(projectRoot) {
   return manifests;
 }
 
-// Each published project's manifests, by Nx project name.
 function publishedProjects() {
   mkdirSync(join(root, 'target'), { recursive: true });
   const graphFile = join(root, 'target', 'release-graph.json');

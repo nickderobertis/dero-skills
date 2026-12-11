@@ -60,7 +60,7 @@ if [ -f target/release-created ]; then
   mapfile -t created <target/release-created ||
     fail "cannot read target/release-created" "run bun scripts/release-select.mjs again, which writes it"
 fi
-checkout="$(pwd -P)"
+checkout="$(pwd -P)" || fail "cannot resolve the checkout's own path" "rerun from a complete checkout"
 for path in "${created[@]}"; do
   # realpath resolves every symlinked parent, so the file it names is the checkout's own.
   real="$(realpath -e -- "$path" 2>/dev/null)" || real=""

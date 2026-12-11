@@ -88,7 +88,6 @@ def test_a_proposal_nothing_supports_any_more_is_closed(lockstep):
     assert lockstep.proposal() == "none"
     assert "closed the stale release pull request #1" in proposed.stdout
     assert [p.state for p in lockstep.pulls()] == ["closed"]
-    # Its branch goes with it.
     assert run(["git", "rev-parse", "--verify", BRANCH], cwd=lockstep.origin).returncode
 
 
