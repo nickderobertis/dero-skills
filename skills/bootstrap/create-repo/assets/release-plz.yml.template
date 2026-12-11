@@ -1,7 +1,8 @@
 #% # The first CD job, rendered by `compose_repo_plan.py --ci-cd REPO_DIR` (see ci.yml.template
 #% # for the `#%` syntax). The job id is `release-plz` in every shape: it is what the CD
-#% # budgets count. release-plz versions Cargo workspaces only, so the TypeScript shape's
-#% # job runs release-please in pull-request mode instead.
+#% # budgets count. release-plz versions Cargo workspaces only, so the Rust shape's lockstep
+#% # selector (scripts/release-select.mjs) weighs every published package's commits beside its
+#% # decision, and the TypeScript shape's job runs release-please in pull-request mode instead.
 # Versioning: on every push to main, open or update the release pull request from the merged
 # Conventional Commits, and — once that pull request has merged — tag the version and cut the
 # GitHub Release, which fires release.yml. The release pull request merges itself once its
@@ -101,16 +102,35 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
         with:
           tool: release-plz@${{ steps.pins.outputs.release-plz }}
+      # just and bun, for the selector: it asks Nx which published projects each commit affects.
+      - uses: extractions/setup-just@v2
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
+        with:
+          just-version: ${{ steps.pins.outputs.just }}
+      - uses: oven-sh/setup-bun@v2
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
+        with:
+          bun-version: ${{ steps.pins.outputs.bun }}
       - name: Tag and cut the GitHub Release of a merged release pull request
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
         run: release-plz release --git-token "$GITHUB_TOKEN"
+      - name: Install the workspace Nx reads its project graph from
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
+        run: just bootstrap
+      # release-plz sees the crates alone, so it no longer opens the pull request: the selector
+      # takes the strongest level across every published package, release-plz's included.
+      - name: Choose the lockstep release and move every manifest to it
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
+        env:
+          RELEASE_PLZ: release-plz
+        run: bun scripts/release-select.mjs
       - name: Open or update the release pull request
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
         env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
-        run: release-plz release-pr --git-token "$GITHUB_TOKEN"
+          GH_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
+        run: bash scripts/release-propose.sh
       - name: Arm auto-merge on the release pull request
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
         env:

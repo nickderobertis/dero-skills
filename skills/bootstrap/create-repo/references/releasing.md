@@ -167,6 +167,45 @@ have the release tool call it (`semantic-release`'s `exec` step, or `release-plz
 One script writes every manifest, every lockfile, and any cross-package version
 pins.
 
+### Selecting a mixed workspace's lockstep release level
+
+release-plz sees Cargo packages alone, so a Rust workspace that also publishes
+Python or npm packages must not let release-plz decide alone: a fix or feature
+confined to the SDK would wait, unpublished, for an unrelated crate change. The
+composed Rust shape (`compose_repo_plan.py --ci-cd`) therefore writes
+`scripts/release-select.mjs` and `scripts/release-propose.sh`, and its
+`release-plz.yml` runs them in place of `release-plz release-pr`. The contract:
+
+- **Every published project counts.** A published project is an Nx project
+  whose root holds a Cargo package, a `package.json` that is not `private`, or a
+  `pyproject.toml` with a `[project]` uv does not mark `package = false` — the
+  same rules that derive `.github/release-published-paths`, found again on each
+  run so a package added later counts. Projects under `tests/` or `fixtures/`
+  publish nothing.
+- **Each commit decides a level from the bump policy above.** Every commit since
+  the tag of the current lockstep version (`vX.Y.Z`, from the root `Cargo.toml`'s
+  `[workspace.package]`) that the Nx affected graph says touches a published
+  project decides: `feat` a minor; `fix`, `perf`, `refactor` and `build` a patch;
+  a `!` or `BREAKING CHANGE` footer a major from 1.0 and a minor before it; any
+  other type nothing. A commit touching only unpublished projects decides nothing.
+- **release-plz's decision is one more input, never the answer.** The workflow
+  runs `release-plz update`, reads the level it chose for the crates, and
+  discards what it wrote. The release level is the **maximum** across every
+  commit's level and release-plz's: a crate `fix` never masks an SDK `feat`, and
+  a crate change release-plz rates higher than its commit type still raises it.
+- **One decision moves everything.** The selector writes that one version into
+  the root `Cargo.toml` (crates inheriting `version.workspace` follow), every
+  published crate, `package.json` and `pyproject.toml`, refreshes `Cargo.lock`,
+  runs the repository's own `scripts/set-version.sh <version>` when it has one
+  (other lockfiles, cross-package pins), and writes one root `CHANGELOG.md`
+  section from the commits that decided it.
+- **One release PR, updated as the window grows.** `release-propose.sh` commits
+  the tree as `chore(release): X.Y.Z` on `release-plz-lockstep`, force-pushes it,
+  and opens the pull request or retitles the one already open; a window that no
+  longer proposes a release closes it. The branch's `release-plz-` prefix is what
+  the arming step below selects, and `release-plz release` still tags and cuts
+  the GitHub Release once it merges.
+
 ## Secrets
 
 Registry tokens and the release PAT live in repo/Org secrets, never in the tree. A

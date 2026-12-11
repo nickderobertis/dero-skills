@@ -26,6 +26,14 @@ OPEN_RELEASE_PR = """\
             > "$RUNNER_TEMP/release-pr.json"
 """
 
+# The composed Rust shape's lockstep proposal step (assets/release-plz.yml.template).
+LOCKSTEP_RELEASE_PR = """\
+      - name: Open or update the release pull request
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
+        run: bash scripts/release-propose.sh
+"""
+
 ONEVCS_ARMING_STEP = """\
       - name: Auto-merge the release PR when the gate is green
         env:
@@ -224,3 +232,9 @@ def test_workflows_opening_no_release_pr_get_no_finding(tmp_path):
     result = run_checker(repo)
     assert_passes(result)
     assert "release PR" not in result.stdout + result.stderr
+
+
+def test_the_lockstep_proposal_step_is_flagged_until_armed(tmp_path):
+    assert_flagged(run_checker(release_repo(tmp_path / "bare", LOCKSTEP_RELEASE_PR)))
+    armed = release_repo(tmp_path / "armed", LOCKSTEP_RELEASE_PR, ONEVCS_ARMING_STEP)
+    assert_passes(run_checker(armed))

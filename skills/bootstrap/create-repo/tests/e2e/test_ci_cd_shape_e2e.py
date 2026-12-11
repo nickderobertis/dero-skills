@@ -222,7 +222,10 @@ def test_the_release_runs_release_plz_then_a_build_job_per_platform_and_publish(
         assert f"just release build-linux-arm64 {phase} --tag" in arm
     if language == "rust":
         assert "target: aarch64-unknown-linux-gnu" in arm
-        assert "release-plz release-pr" in plz["release-plz"]
+        # The lockstep selector and its proposal open the release PR, not release-plz:
+        # test_lockstep_release_e2e.py holds the step order.
+        assert "bash scripts/release-propose.sh" in plz["release-plz"]
+        assert "release-plz release-pr" not in plz["release-plz"]
         if platforms == "cross-platform":
             assert "target: aarch64-apple-darwin" in release["build-macos"]
     else:
