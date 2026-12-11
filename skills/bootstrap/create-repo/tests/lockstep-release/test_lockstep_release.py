@@ -498,6 +498,18 @@ def test_a_set_version_hook_that_fails_or_undoes_the_move_is_refused(
             },
             'the root Cargo.toml has no literal `version = "..."` line to move',
         ),
+        (
+            {"js/plugin/package.json": '{"name": "@demo/plugin", "version": "v1"}'},
+            'js/plugin/package.json states version "v1", not X.Y.Z',
+        ),
+        (
+            {"python/sdk/pyproject.toml": '[project]\nname = "demo-sdk"\n'},
+            "python/sdk/pyproject.toml states [project] version undefined, not X.Y.Z",
+        ),
+        (
+            {"js/plugin/package.json": "[]"},
+            "js/plugin/package.json is not a JSON object",
+        ),
     ],
     ids=[
         "toml",
@@ -509,6 +521,9 @@ def test_a_set_version_hook_that_fails_or_undoes_the_move_is_refused(
         "publish",
         "uv-package",
         "unwritable-root-version",
+        "npm-version",
+        "python-version",
+        "npm-not-an-object",
     ],
 )
 def test_a_malformed_manifest_is_refused_naming_it(lockstep, files, problem):
