@@ -24,9 +24,11 @@ default:
 
 # Set up from a clean clone. One install per ecosystem, never one per project:
 # bun installs the Node toolchain Nx runs on (and the release/commitlint tooling),
-# `uv sync` resolves the whole workspace against the single root `uv.lock`, and the
-# two uv-installed binaries the gate's own targets shell out to — `llmlint` for the
-# model-free `llmlint validate`, `shellcheck` for the shell projects' `lint`.
+# `uv sync` resolves the whole workspace against the single root `uv.lock`, then the
+# two binaries the gate's own targets shell out to — `shellcheck` (a uv tool) for the
+# shell projects' `lint`, and this repository's own `llmlint`, at the
+# .github/ci-tool-versions pin in the gitignored .tools/llmlint/, for the model-free
+# `llmlint validate`.
 bootstrap:
     bun install --frozen-lockfile
     uv sync --locked
@@ -131,7 +133,18 @@ external *args:
 session-setup:
     ./scripts/session-setup.sh
 
-# Install/refresh the optional llmlint toolchain (oneharness + llmlint). Runs
+# This repository's own llmlint, at the release .github/ci-tool-versions pins, in the
+# gitignored .tools/llmlint/ (the contract in
+# skills/bootstrap/create-repo/references/llmlint.md). The llmlint recipes run it by
+# this path and the `llmlint-tier` targets by the same relative one, never the first
+# `llmlint` on PATH, so another repository's install cannot change what judges this
+# one. LLMLINT_ONEHARNESS_BIN keeps it on the `oneharness` it was installed with, which
+# llmlint would otherwise trade for any `oneharness` found on PATH.
+llmlint := justfile_directory() / ".tools/llmlint/bin/llmlint"
+export LLMLINT_ONEHARNESS_BIN := justfile_directory() / ".tools/llmlint/bin/oneharness"
+
+# Install/refresh the optional llmlint toolchain (oneharness + llmlint) into
+# .tools/llmlint at the pinned release. Runs
 # automatically via the Claude Code SessionStart hook (through session-setup); this
 # is the manual entry point for a plain terminal. Idempotent.
 setup-llmlint:
@@ -157,10 +170,9 @@ lint-llm *paths:
 # recipe is the focused entry point contributors and CI use, where the
 # `--diff-base` form additionally scopes the version-bump check to the branch's
 # changes, e.g. `just lint-llm-validate --diff-base origin/main`.
-# `~/.local/bin` (where `bootstrap`/`setup-llmlint.sh` install llmlint via uv tool)
-# is prepended so it resolves the binary even when it isn't already on PATH.
 lint-llm-validate *args:
-    PATH="$HOME/.local/bin:$PATH" llmlint validate {{args}}
+    @[ -x {{quote(llmlint)}} ] || { echo "llmlint not installed at .tools/llmlint/bin/llmlint — run 'just setup-llmlint'"; exit 1; }
+    {{quote(llmlint)}} validate {{args}}
 
 # llmlint, scoped to the files this branch changed since it forked from main.
 # A plain `--diff-base <ref>` uses three-dot/merge-base semantics (llmlint >=
@@ -175,7 +187,8 @@ lint-llm-validate *args:
 # reason: it is interpolated into a shell command, so a value carrying a quote, a
 # `;` or a `$(...)` is refused here rather than handed to a shell.
 lint-llm-diff base="origin/main" *args:
-    PATH="$HOME/.local/bin:$PATH" llmlint --diff --diff-base "{{ if base =~ '^[A-Za-z0-9._/-]+$' { base } else { error("--diff-base must be a plain git ref or SHA — letters, digits and . _ / - only; got: " + base) } }}" {{args}}
+    @[ -x {{quote(llmlint)}} ] || { echo "llmlint not installed at .tools/llmlint/bin/llmlint — run 'just setup-llmlint'"; exit 1; }
+    {{quote(llmlint)}} --diff --diff-base "{{ if base =~ '^[A-Za-z0-9._/-]+$' { base } else { error("--diff-base must be a plain git ref or SHA — letters, digits and . _ / - only; got: " + base) } }}" {{args}}
 
 # Upgrade dependencies, then re-run the gate as the BROADER tier: an upgrade can
 # reach any project, so the affected set would understate it.

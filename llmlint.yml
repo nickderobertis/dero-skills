@@ -30,6 +30,10 @@ files:
     # release-tail recordings, copied byte for byte from its landing commit, whose
     # compare patches quote its llmlint directives. The README beside them stays judged.
     - "skills/bootstrap/create-repo/tests/external/fixtures/release-tail/onetaskgraph-v0.13.0/**"
+    # The shared-home llmlint installs the baseline checker must refuse, most copied byte
+    # for byte from the skill's earlier templates: they exist to hold the layout the
+    # rules forbid. Their README, which only describes them, is excluded with them.
+    - "skills/bootstrap/create-repo/tests/fixtures/shared-llmlint/**"
 
 oneharness:
   timeout: 600  # ceiling (not a fixed wait); headroom for the full-repo sweep

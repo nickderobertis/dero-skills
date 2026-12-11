@@ -129,12 +129,10 @@ jobs:
         run: just lint
       - name: Check the supply chain@@SUPPLY_CHAIN_EXTRA@@
         run: just supply-chain
+      # Into the repository's own .tools/llmlint at the llmlint-cli pin above: the same script
+      # and release a session installs, and the recipes below run it by that path.
       - name: Install oneharness and llmlint
-        env:
-          LLMLINT_CLI_VERSION: ${{ steps.pins.outputs.llmlint-cli }}
-        run: |
-          ./scripts/setup-llmlint.sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        run: ./scripts/setup-llmlint.sh
       # setup-llmlint.sh installs no harness, so without this the lint would skip every file.
       - name: Install the coding harness (claude-code)
         env:

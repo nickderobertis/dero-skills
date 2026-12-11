@@ -2,8 +2,11 @@
 
 Drives the real PEP 723 script as a subprocess (``uv run --script``) so the
 ``--buildout`` path composes the config and actually shells out to ``llmlint``.
-Only the genuinely-external harness is stubbed (a fake ``llmlint`` on PATH); the
-checker itself, its config composition, and the subprocess boundary are real.
+In the exit-code cases below only the genuinely-external judge is stubbed: a fake
+llmlint at the repository-local path the checker runs (references/llmlint.md's
+contract); the checker itself, its config composition, and the subprocess boundary
+are real. Which llmlint the checker reaches is proven unstubbed in
+``test_repo_local_llmlint_e2e.py``.
 
 The repo-builder fixtures (``make_repo``/``_buildout_repo``) are shared with the
 in-process unit layer in ``../test_check_repo_baseline.py`` and imported from it
@@ -14,7 +17,6 @@ defined in exactly one place.
 from __future__ import annotations
 
 import json
-import os
 import stat
 import subprocess
 from pathlib import Path
@@ -50,7 +52,8 @@ COMMA_TARGETS_WITHOUT_TEST_JUSTFILE = COMMA_TARGETS_JUSTFILE.replace(
 
 
 def _write_stub_llmlint(dir_path: Path, exit_code: int) -> None:
-    """Drop a fake `llmlint` on PATH — the genuinely-external harness we may stub."""
+    """Drop a fake `llmlint` in `dir_path` — the external judge these cases stub."""
+    dir_path.mkdir(parents=True, exist_ok=True)
     stub = dir_path / "llmlint"
     stub.write_text(
         f'#!/usr/bin/env bash\necho "stub llmlint $*" >&2\nexit {exit_code}\n',
@@ -60,21 +63,18 @@ def _write_stub_llmlint(dir_path: Path, exit_code: int) -> None:
 
 
 def _run_script_with_stub(repo: Path, exit_code: int, tmp_path: Path):
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    _write_stub_llmlint(bin_dir, exit_code)
-    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+    # Where the repository's own installer puts llmlint, which the checker runs.
+    _write_stub_llmlint(repo / ".tools" / "llmlint" / "bin", exit_code)
     return subprocess.run(
         ["uv", "run", "--script", str(SCRIPT), str(repo), "--buildout"],
         capture_output=True,
         text=True,
-        env=env,
     )
 
 
 def test_e2e_buildout_invokes_real_llmlint_binary_and_passes(tmp_path):
     # Drive the real script end to end: it composes the config and actually shells
-    # out to `llmlint` (a stub on PATH, exit 0). Only the external harness is stubbed.
+    # out to the repo's own `llmlint` (a stub, exit 0). Only the external judge is stubbed.
     repo = _buildout_repo(tmp_path / "repo")
     result = _run_script_with_stub(repo, 0, tmp_path)
     assert result.returncode == 0, result.stderr

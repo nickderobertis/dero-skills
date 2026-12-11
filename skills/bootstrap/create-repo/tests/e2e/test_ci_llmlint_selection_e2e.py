@@ -16,17 +16,14 @@ would be judged over.
 from __future__ import annotations
 
 import re
-import shutil
 import subprocess
 from pathlib import Path
+
+from repo_llmlint import MISSING, repo_llmlint
 
 SKILL_DIR = Path(__file__).resolve().parents[2]
 REPO_ROOT = SKILL_DIR.parents[2]
 COMPOSER = SKILL_DIR / "scripts" / "compose_repo_plan.py"
-
-# `scripts/setup-llmlint.sh` installs the binary here; the llmlint-tier project's
-# targets prepend the same directory, so mirror it rather than assuming PATH.
-_LLMLINT_BIN_DIR = Path.home() / ".local" / "bin"
 
 # A `plugins:` entry naming a dero-skills fragment by pinned URL, as the composer
 # emits it: `  - "https://.../<path under the repo>.llmlint.yml@1"`.
@@ -39,19 +36,15 @@ _PLAN_FILES_RE = re.compile(r"^\s*\d+ files?: (.+)$")
 
 
 def llmlint_bin() -> str:
-    """The real llmlint binary, or an actionable failure.
+    """This checkout's own llmlint, or an actionable failure.
 
-    It is not a dev dependency — `just bootstrap` installs it as a uv tool — and
-    the gate already requires it (`llmlint-tier:validate` shells out to it), so a
-    missing binary is a broken setup rather than a reason to skip and go green.
+    It is not a dev dependency — `just bootstrap` installs it into the gitignored
+    .tools/llmlint at the .github/ci-tool-versions pin — and the gate already
+    requires it (`llmlint-tier:validate` runs it), so a missing binary is a broken
+    setup rather than a reason to skip and go green.
     """
-    installed = _LLMLINT_BIN_DIR / "llmlint"
-    found = str(installed) if installed.is_file() else shutil.which("llmlint")
-    assert found is not None, (
-        "llmlint not found on PATH or in "
-        f"{_LLMLINT_BIN_DIR} — run `just bootstrap` (or `just session-setup`) "
-        "to install it"
-    )
+    found = repo_llmlint()
+    assert found is not None, MISSING
     return found
 
 

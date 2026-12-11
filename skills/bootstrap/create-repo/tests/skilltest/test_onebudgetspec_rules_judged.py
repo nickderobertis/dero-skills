@@ -28,21 +28,19 @@ from enum import StrEnum
 from pathlib import Path
 
 import pytest
+from repo_llmlint import MISSING, repo_llmlint
 
 SKILL = Path(__file__).resolve().parents[2]
 FRAGMENT = SKILL / "assets" / "llmlint" / "tools" / "onebudgetspec.llmlint.yml"
 # What the composer writes beside a consumer's llmlint.yml: the harness selection.
 ONEHARNESS_TEMPLATE = SKILL / "assets" / "oneharness.toml.template"
 
-# `just bootstrap` installs llmlint via `uv tool`, into ~/.local/bin.
-_INSTALLED = Path.home() / ".local" / "bin" / "llmlint"
-_LLMLINT = str(_INSTALLED) if _INSTALLED.is_file() else shutil.which("llmlint")
+# This checkout's own llmlint, which `just bootstrap` installs into .tools/llmlint.
+_LLMLINT = repo_llmlint()
 
 pytestmark = [
     pytest.mark.skilltest_e2e,
-    pytest.mark.skipif(
-        _LLMLINT is None, reason="needs llmlint on PATH (`just setup-llmlint`)"
-    ),
+    pytest.mark.skipif(_LLMLINT is None, reason=MISSING),
 ]
 
 

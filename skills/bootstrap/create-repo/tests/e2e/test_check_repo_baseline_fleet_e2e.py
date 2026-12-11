@@ -49,7 +49,7 @@ def fleet_repo(root: Path, *, in_git: bool = True) -> Path:
     root.mkdir()
     justfile = FLEET_GATES["shell-expansion-subcommand"].replace(
         "lint-llm-diff:\n    @echo lint-llm-diff\n",
-        "@lint-llm-diff *args:\n    llmlint --diff --diff-base origin/main {{args}}\n",
+        "@lint-llm-diff *args:\n    .tools/llmlint/bin/llmlint --diff --diff-base origin/main {{args}}\n",
     )
     repo = make_repo(
         root,

@@ -14,7 +14,7 @@
       "command": "uv run ruff check tests/llmlint"
     },
     "validate": {
-      "command": "PATH=\"$HOME/.local/bin:$PATH\" llmlint validate",
+      "command": "[ -x .tools/llmlint/bin/llmlint ] || { echo \"llmlint not installed at .tools/llmlint/bin/llmlint — run 'just setup-llmlint'\" >&2; exit 1; }; LLMLINT_ONEHARNESS_BIN=.tools/llmlint/bin/oneharness .tools/llmlint/bin/llmlint validate",
       "inputs": ["default", "llmlintTier"]
     },
     "test": {
@@ -22,7 +22,7 @@
       "inputs": ["default", "llmlintTier"]
     },
     "lint-llm": {
-      "command": "PATH=\"$HOME/.local/bin:$PATH\" llmlint"
+      "command": "[ -x .tools/llmlint/bin/llmlint ] || { echo \"llmlint not installed at .tools/llmlint/bin/llmlint — run 'just setup-llmlint'\" >&2; exit 1; }; LLMLINT_ONEHARNESS_BIN=.tools/llmlint/bin/oneharness .tools/llmlint/bin/llmlint"
     }
   }
 }
