@@ -587,6 +587,10 @@ class WiringError(Exception):
     """
 
 
+def _object_or_empty(value: object) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
 def _read_json_object(path: Path) -> dict[str, object]:
     """Read ``path`` as a JSON object, or an empty one when it does not exist."""
     if not path.exists():
@@ -1001,9 +1005,9 @@ RUST_TOOLCHAIN_FILE = "rust-toolchain.toml"
 WARM_WORKFLOW_NAME = "rust cache warm"
 # Each Rust project's `test` command compiling without running, which `just ci-warm` runs.
 WARM_COMPILE_TARGET = "test-compile"
-# A Rust repository's coverage shape (references/languages/rust.md): each crate's `test` is a
-# cached coverage unit whose one output is its LCOV report, and the root `coverage` target
-# merges them. 96 is the LCOV restatement of the 95 default: see that reference.
+# A Rust repository's coverage shape (references/languages/rust.md): each report-producing
+# crate's `test` is a cached coverage unit whose one output is its LCOV report, and the root
+# `coverage` target merges them. 96 is the LCOV restatement of the 95 default: see that reference.
 COVERAGE_UNIT_TARGET = "test"
 COVERAGE_MERGE_TARGET = "coverage"
 # Not starting with `-`: coverage-unit.sh reads a leading hyphen as one of its own options.
@@ -1011,6 +1015,15 @@ COVERAGE_NAME_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*")
 COVERAGE_BUILD_TARGET = "coverage-build"
 COVERAGE_REPORT_DIR = "target/coverage-units"
 RUST_COVERAGE_FLOOR = "96"
+# The one `tags` entry a Rust project declares its test tier by. A gate tier produces a
+# report and becomes a unit; a live or uncovered suite keeps its own targets. No tag is the
+# affected tier's default (ci.md), so an untagged crate is a unit unless that is ambiguous.
+TIER_TAG_PREFIX = "tier:"
+REPORTING_TIERS = ("unit", "integration", "e2e")
+UNREPORTED_TIERS = ("live", "uncovered")
+# A test command selecting `#[ignore]`d tests: cargo test's `--ignored`/`--include-ignored`,
+# nextest's `--run-ignored`.
+IGNORED_TESTS_RE = re.compile(r"--(?:ignored|include-ignored|run-ignored)\b")
 CI_CD_FILES: tuple[CiCdFile, ...] = (
     CiCdFile(".github/workflows/ci.yml", "assets/ci.yml.template", True, False),
     CiCdFile(
@@ -1645,8 +1658,114 @@ def _command_name(name: str, source: Path, kind: str) -> str:
     return name
 
 
+class RustCoverageProjects(NamedTuple):
+    """A Rust workspace's Nx projects, and which of them produce a coverage report."""
+
+    crates: dict[Path, dict]
+    projects: dict[Path, Path]
+    names: dict[Path, str]
+    reporting: set[Path]
+
+
+def _coverage_tier(project_path: Path, project: dict, name: str) -> str | None:
+    """The tier ``project`` declares by its one ``tier:`` tag, or None when it declares none.
+
+    Refuses a tier the wiring cannot act on: several, an unknown one, or a non-reporting tier
+    over a test target an earlier composition already made a coverage unit.
+    """
+    tags = project.get("tags")
+    declared = sorted(
+        {
+            tag.removeprefix(TIER_TAG_PREFIX)
+            for tag in (tags if isinstance(tags, list) else [])
+            if isinstance(tag, str) and tag.startswith(TIER_TAG_PREFIX)
+        }
+    )
+    known = (*REPORTING_TIERS, *UNREPORTED_TIERS)
+    fix = (
+        f"tag it with exactly one of {', '.join(TIER_TAG_PREFIX + t for t in known)}, "
+        "then re-run --ci-cd."
+    )
+    if len(declared) > 1:
+        raise WiringError(
+            f"{project_path} declares project {name} in tiers {', '.join(declared)}, so "
+            "whether it produces a coverage report cannot be decided\n"
+            f"      fix: {fix}"
+        )
+    if not declared:
+        return None
+    tier = declared[0]
+    if tier not in known:
+        raise WiringError(
+            f"{project_path} declares project {name} in tier {tier!r}, which the coverage "
+            "wiring does not know\n"
+            f"      fix: {fix}"
+        )
+    test = _object_or_empty(_object_or_empty(project.get("targets")).get("test"))
+    if tier in UNREPORTED_TIERS and "coverage-unit.sh" in str(test.get("command", "")):
+        raise WiringError(
+            f"{project_path} declares project {name} {TIER_TAG_PREFIX}{tier}, but its test "
+            "target is still a coverage unit the root coverage check would not merge\n"
+            "      fix: give the test target back its own command (no "
+            "scripts/coverage-unit.sh, cache or coverage outputs), then re-run --ci-cd."
+        )
+    return tier
+
+
+def rust_coverage_projects(repo: Path) -> RustCoverageProjects:
+    """Each crate's project and name, and the crates whose test target becomes a unit.
+
+    Reads and validates only, so ``apply_ci_cd`` calls it before writing anything.
+    """
+    crates = _cargo_crates(repo)
+    projects: dict[Path, Path] = {}
+    names: dict[Path, str] = {}
+    reporting: set[Path] = set()
+    for directory in crates:
+        project_path = directory / "project.json"
+        if not project_path.is_file():
+            continue
+        projects[directory] = project_path
+        project = _read_json_object(project_path)
+        name = project.get("name")
+        if not isinstance(name, str):
+            raise WiringError(
+                f"{project_path} names no project\n"
+                '      fix: set its "name", then re-run --ci-cd.'
+            )
+        names[directory] = _command_name(name, project_path, "project")
+        crate = crates[directory]["package"].get("name")
+        if not isinstance(crate, str):
+            raise WiringError(
+                f"{directory / 'Cargo.toml'} names no package\n"
+                "      fix: set [package] name, then re-run --ci-cd."
+            )
+        _command_name(crate, directory / "Cargo.toml", "package")
+        tier = _coverage_tier(project_path, project, name)
+        if tier is None:
+            test = _object_or_empty(
+                _object_or_empty(project.get("targets")).get("test")
+            )
+            if IGNORED_TESTS_RE.search(str(test.get("command", ""))):
+                raise WiringError(
+                    f"{project_path} declares no tier and its test target runs ignored "
+                    f"tests, so whether project {name} produces a coverage report cannot "
+                    "be decided\n"
+                    f'      fix: tag it "{TIER_TAG_PREFIX}live" (or '
+                    f'"{TIER_TAG_PREFIX}uncovered") to keep its test target out of coverage, '
+                    f'or "{TIER_TAG_PREFIX}unit" with a test target running its ordinary '
+                    "tests, then re-run --ci-cd."
+                )
+        if tier is None or tier in REPORTING_TIERS:
+            reporting.add(directory)
+    return RustCoverageProjects(crates, projects, names, reporting)
+
+
 def wire_coverage_units(repo: Path, shape: CiCdShape, named: dict[str, object]) -> None:
-    """Write each Rust crate's cached coverage unit and the root check that merges them."""
+    """Write each report-producing crate's cached coverage unit and the root check merging them.
+
+    A live or uncovered project keeps its own targets and stays out of the merge.
+    """
     named["coverageTools"] = [
         "{workspaceRoot}/scripts/coverage-unit.sh",
         "{workspaceRoot}/scripts/coverage-merge.mjs",
@@ -1671,28 +1790,10 @@ def wire_coverage_units(repo: Path, shape: CiCdShape, named: dict[str, object]) 
         "!{projectRoot}/benches/**",
         "!{projectRoot}/examples/**",
     ]
-    crates = _cargo_crates(repo)
-    projects: dict[Path, Path] = {}
-    names: dict[Path, str] = {}
-    for directory in crates:
-        project_path = directory / "project.json"
-        if project_path.is_file():
-            projects[directory] = project_path
-            name = _read_json_object(project_path).get("name")
-            if not isinstance(name, str):
-                raise WiringError(
-                    f"{project_path} names no project\n"
-                    '      fix: set its "name", then re-run --ci-cd.'
-                )
-            names[directory] = _command_name(name, project_path, "project")
-            crate = crates[directory]["package"].get("name")
-            if not isinstance(crate, str):
-                raise WiringError(
-                    f"{directory / 'Cargo.toml'} names no package\n"
-                    "      fix: set [package] name, then re-run --ci-cd."
-                )
-            _command_name(crate, directory / "Cargo.toml", "package")
+    crates, projects, names, reporting = rust_coverage_projects(repo)
     for directory, project_path in projects.items():
+        if directory not in reporting:
+            continue
         manifest = crates[directory]
         crate = manifest["package"]["name"]
         unit = names[directory]
@@ -1753,9 +1854,9 @@ def wire_coverage_units(repo: Path, shape: CiCdShape, named: dict[str, object]) 
         )
         compile_target["cache"] = False
         _write_json(project_path, project)
-    if not names:
+    units = sorted(names[directory] for directory in reporting)
+    if not units:
         return
-    units = sorted(names.values())
     root_path = repo / "project.json"
     root = (
         _read_json_object(root_path)
@@ -1872,6 +1973,8 @@ def apply_ci_cd(repo: Path, skill_dir: Path, shape: CiCdShape) -> list[str]:
         )
     planned = plan_ci_cd_files(repo, skill_dir, shape)
     agents_with_policy = plan_budget_policy(repo, skill_dir)
+    if shape.language == "rust":
+        rust_coverage_projects(repo)
     # The onebudgetspec setup step first (it validates before it writes), then the SDK
     # the gate-time budget's command imports, pinned beside the CLI.
     changes = wire_onebudgetspec(repo, skill_dir)

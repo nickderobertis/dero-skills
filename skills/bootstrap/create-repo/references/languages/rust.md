@@ -174,13 +174,31 @@ the same projects and meet at the crate directory.
     exactly with one from a newer; it stays in only where the unit's result depends
     on its value, such as a test comparing it to a release manifest, by adding the
     `--keep-version` runtime input.
+  - **A project declares its tier, and with it whether it is a unit, by one Nx
+    tag.** `tags` in its `project.json` holds at most one `tier:` entry — a key of
+    its own, so it never collides with a boundary `type:` tag — and the composer
+    reads it before rewriting anything:
+    - `tier:unit`, `tier:integration` or `tier:e2e` — a gate tier whose run
+      produces a report: its `test` target becomes the coverage unit above and
+      the merge depends on it. No `tier:` tag is the same, since a target belongs
+      to the affected tier unless promoted out (`ci.md`).
+    - `tier:live` — the credential-gated live suite of "Splitting the suite"
+      above, run by its own workflow; `tier:uncovered` — a suite that produces no
+      report, such as one holding only `#[ignore]`d tests. The composer leaves
+      either project's targets as they are and keeps it out of the merge, which
+      would otherwise refuse the report it never writes.
+    - The composer refuses a project it cannot place — two `tier:` tags, an
+      unknown one, no tag over a `test` command selecting ignored tests
+      (`--ignored`, `--include-ignored`, `--run-ignored`), or `tier:live` /
+      `tier:uncovered` over a `test` target still running `coverage-unit.sh` —
+      naming it and the fix, and writes nothing.
   - **A unit that spawns another crate's binary reaches it through that crate's
     uncached `coverage-build` target**, a `dependsOn` from the unit, never through
     the crate's coverage run; its key also covers every source the binary is built
     from. So the journeys still find the binary, and still attribute its lines,
     when the other crate's coverage is a cache hit.
-  - **The repository-level `coverage` target depends on every unit and merges their
-    LCOV** with `scripts/coverage-merge.mjs --fail-under-lines 96 --dir
+  - **The repository-level `coverage` target depends on every unit, and only on
+    units, and merges their LCOV** with `scripts/coverage-merge.mjs --fail-under-lines 96 --dir
     target/coverage-units --unit <every unit>`. It reads only the files the units
     just produced or restored, and refuses a missing report, a file no unit owns,
     a malformed record or an absolute path, so a stale report cannot reach the

@@ -856,3 +856,128 @@ def test_coverage_merge_accepts_every_supported_record_form(tmp_path):
     done = _merge(tmp_path, "--fail-under-lines", "50", "--dir", "d", "--unit", "a")
     assert done.returncode == 0, done.stderr
     assert "lines covered: 1\nlines total: 2\n" in done.stdout
+
+
+def _crate(directory: str, package: str, tags: list[str], test: dict) -> dict[str, str]:
+    """A workspace member with one ignored test, whose project declares ``tags``."""
+    return {
+        f"{directory}/Cargo.toml": (
+            f'[package]\nname = "{package}"\nversion = "0.1.0"\nedition = "2021"\n'
+        ),
+        f"{directory}/src/lib.rs": "pub fn value() -> u8 { 2 }\n",
+        f"{directory}/tests/live.rs": "#[test]\n#[ignore]\nfn calls_out() {}\n",
+        f"{directory}/project.json": json.dumps(
+            {
+                "name": package,
+                "root": directory,
+                "tags": tags,
+                "targets": {"test": test},
+            }
+        ),
+    }
+
+
+LIVE_TEST = {"command": "cargo test --locked -p demo-live -- --ignored", "cache": False}
+UNCOVERED_TEST = {"command": "cargo nextest run --locked -p demo-quiet"}
+
+
+def tiered_files() -> dict[str, str]:
+    """A workspace with an ordinary crate, a live suite and an ignored-only suite."""
+    files = {
+        **workspace_files(GOOD_COMPILE),
+        ".cargo/config.toml": '[build]\ntarget-dir = "target"\n[profile.dev]\ndebug = 1\n',
+        **_crate("crates/live", "demo-live", ["tier:live"], LIVE_TEST),
+        **_crate("crates/quiet", "demo-quiet", ["tier:uncovered"], UNCOVERED_TEST),
+    }
+    lib = json.loads(files["crates/lib/project.json"])
+    files["crates/lib/project.json"] = json.dumps({**lib, "tags": ["tier:unit"]})
+    return files
+
+
+def test_only_report_producing_projects_become_units_the_merge_depends_on(tmp_path):
+    repo = compose(tmp_path / "repo", "rust", "linux", files=tiered_files())
+    lib = json.loads((repo / "crates/lib/project.json").read_text())["targets"]
+    assert lib["test"]["command"].startswith("bash scripts/coverage-unit.sh demo-lib")
+    for directory, declared in (("live", LIVE_TEST), ("quiet", UNCOVERED_TEST)):
+        targets = json.loads((repo / f"crates/{directory}/project.json").read_text())[
+            "targets"
+        ]
+        assert set(targets) == {"test"}, f"{directory} gained {sorted(targets)}"
+        test = targets["test"]
+        assert test["command"] == declared["command"]
+        assert test.get("cache") == declared.get("cache")
+        assert "outputs" not in test or not any(
+            "coverage-units" in output for output in test["outputs"]
+        )
+        assert "coverageTools" not in test.get("inputs", [])
+    root = json.loads((repo / "project.json").read_text())
+    merge = root["targets"]["coverage"]
+    assert merge["command"].endswith("--unit demo-lib")
+    assert merge["dependsOn"] == [{"projects": ["demo-lib"], "target": "test"}]
+    assert root["implicitDependencies"] == ["demo-lib"]
+    assert "ERROR" not in findings(repo)
+
+
+def _second_tier(project: dict) -> None:
+    project["tags"] = ["tier:live", "tier:unit"]
+
+
+def _unknown_tier(project: dict) -> None:
+    project["tags"] = ["tier:nightly"]
+
+
+def _untagged_ignored(project: dict) -> None:
+    del project["tags"]
+    project["targets"]["test"]["command"] += " --run-ignored all"
+
+
+def _live_over_a_unit(project: dict) -> None:
+    project["targets"]["test"]["command"] = (
+        "bash scripts/coverage-unit.sh demo-quiet -- nextest --locked -p demo-quiet"
+    )
+    project["tags"] = ["tier:live"]
+
+
+@pytest.mark.parametrize(
+    ("change", "complaint", "fix"),
+    [
+        (_second_tier, "in tiers live, unit", "tag it with exactly one of tier:unit"),
+        (_unknown_tier, "in tier 'nightly'", "tag it with exactly one of tier:unit"),
+        (_untagged_ignored, "runs ignored tests", 'tag it "tier:live"'),
+        (_live_over_a_unit, "still a coverage unit", "give the test target back"),
+    ],
+    ids=["two-tiers", "unknown-tier", "untagged-ignored-only", "live-over-a-unit"],
+)
+def test_a_project_whose_participation_is_ambiguous_is_refused_before_any_write(
+    tmp_path, change, complaint, fix
+):
+    files = tiered_files()
+    quiet = json.loads(files["crates/quiet/project.json"])
+    change(quiet)
+    files["crates/quiet/project.json"] = json.dumps(quiet)
+    with pytest.raises(AssertionError) as refused:
+        compose(tmp_path / "repo", "rust", "linux", files=files)
+    message = str(refused.value)
+    assert "crates/quiet/project.json" in message and "demo-quiet" in message
+    assert complaint in message, message
+    assert f"fix: {fix}" in message and "then re-run --ci-cd." in message
+    assert "Traceback" not in message
+    repo = tmp_path / "repo"
+    assert not (repo / "scripts/coverage-unit.sh").exists()
+    lib = repo / "crates/lib/project.json"
+    assert json.loads(lib.read_text()) == json.loads(files["crates/lib/project.json"])
+
+
+def test_rust_reference_names_every_tier_the_composer_reads():
+    composer = (CI.parents[1] / "scripts" / "compose_repo_plan.py").read_text()
+    tiers = [
+        tier
+        for constant in ("REPORTING_TIERS", "UNREPORTED_TIERS")
+        for tier in re.findall(
+            r'"([a-z-]+)"', re.search(rf"{constant} = \(([^)]*)\)", composer).group(1)
+        )
+    ]
+    assert tiers, "the composer declares no tier"
+    reference = (CI.parents[1] / "references/languages/rust.md").read_text()
+    for tier in tiers:
+        assert f"`tier:{tier}`" in reference, tier
