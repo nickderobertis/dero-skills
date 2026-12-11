@@ -35,7 +35,7 @@
       "Bash(just setup-llmlint)",
       "Bash(just session-setup)",
       "Bash(just upgrade)",
-      "Bash(llmlint:*)",
+      "Bash(./.tools/llmlint/bin/llmlint:*)",
       "Bash(oneharness list)",
       "Bash(./scripts/setup-llmlint.sh)",
       "Bash(./scripts/session-setup.sh)",

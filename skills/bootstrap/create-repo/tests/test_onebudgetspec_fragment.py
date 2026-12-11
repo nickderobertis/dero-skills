@@ -18,11 +18,11 @@ consumer would, so "parses" means "llmlint accepts it", not "a YAML library does
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+from repo_llmlint import MISSING, repo_llmlint
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = SKILL_DIR.parents[2]
@@ -48,11 +48,10 @@ NEEDLE = "onebudgetspec"
 
 
 def _llmlint() -> str:
-    # `just bootstrap` installs llmlint via `uv tool`, into ~/.local/bin.
-    installed = Path.home() / ".local" / "bin" / "llmlint"
-    found = str(installed) if installed.is_file() else shutil.which("llmlint")
+    # This checkout's own llmlint, which `just bootstrap` installs into .tools/llmlint.
+    found = repo_llmlint()
     if found is None:
-        pytest.fail("llmlint is not installed — run `just bootstrap`")
+        pytest.fail(MISSING)
     return found
 
 

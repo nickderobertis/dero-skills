@@ -112,9 +112,11 @@ everything they already check, and reach for llmlint only for the judgment calls
   returning a spurious `false` on an unrelated change. Reach for it by default
   unless the globs alone fully determine applicability. Don't restate a
   deterministic check llmlint can't improve on.
-- **Install is automated.** llmlint needs `oneharness` and an authenticated
+- **Install is automated, and repository-local.** llmlint needs `oneharness` and an authenticated
   harness (e.g. Claude Code). Bundle an idempotent `scripts/setup-llmlint.sh`
-  (from `assets/setup-llmlint.sh.template`) that installs both, and expose it as
+  (from `assets/setup-llmlint.sh.template`) that installs both into the
+  repository's own gitignored tool directory at the pinned release (the contract
+  below), and expose it as
   `just setup-llmlint` for a plain terminal. Wire it into web/cloud sessions
   through the `SessionStart` hook — point the hook at `scripts/session-setup.sh`
   (Principle 1), which provisions `just` and then hands off to `setup-llmlint.sh`,
@@ -129,6 +131,58 @@ everything they already check, and reach for llmlint only for the judgment calls
   reason — a bare, reason-less, or unknown-rule directive is a hard error (so don't
   write the literal `ignore`-bracket form in linted prose with a placeholder rule:
   llmlint parses it and rejects the unknown rule).
+
+## Repository-local install (the contract)
+
+Every repository built from this skill owns its llmlint. It is installed at one
+exact release into a gitignored directory inside the repository, and every
+consumer runs that binary by its path, never the first `llmlint` on `PATH`. A
+shared install (`uv tool install llmlint-cli` into uv's user tool directory,
+linked into `~/.local/bin`) lets one repository's session start replace the
+llmlint every other repository on the host runs. That is why this layout exists.
+
+This block is the single statement of the layout. The templates, the baseline
+checker's runner and detection, and the skill's tests are checked against it, so
+change the layout here first:
+
+<!-- llmlint-install-contract -->
+```text
+pin-file: .github/ci-tool-versions
+pin-key: llmlint-cli
+tool-dir: .tools/llmlint
+uv-tool-dir: .tools/llmlint/tools
+uv-tool-bin-dir: .tools/llmlint/bin
+llmlint-bin: .tools/llmlint/bin/llmlint
+oneharness-bin: .tools/llmlint/bin/oneharness
+gitignore: /.tools/llmlint/
+recipes: setup-llmlint lint-llm lint-llm-validate lint-llm-diff
+```
+
+- **The pin.** `.github/ci-tool-versions` holds one `llmlint-cli=<version>` line.
+  It is the file CI already reads, and the installer reads the same line, so a
+  session and the pull-request check run the same release. There is no floor and
+  no second copy. To bump llmlint, edit that line.
+- **The install.** `scripts/setup-llmlint.sh` runs `uv tool install` with
+  `UV_TOOL_DIR`/`UV_TOOL_BIN_DIR` set to the two directories above, and
+  `--with-executables-from oneharness-cli` so the `oneharness` the release
+  resolves with is linked beside it. It reinstalls only when the binary is
+  missing or reports a release other than the pin. It writes nothing to
+  `~/.local/bin` or to uv's user tool directory, and the only session `PATH`
+  entry it adds is the repository's own `bin` directory. It never aborts session
+  startup.
+- **The consumers.** The `lint-llm`, `lint-llm-validate` and `lint-llm-diff`
+  recipes run the binary by its path. They export `LLMLINT_ONEHARNESS_BIN` as the
+  bundled `oneharness`, because llmlint otherwise prefers any `oneharness` on
+  `PATH` over the one beside it. Nx targets and other scripts run the binary by
+  path or go through a recipe. CI installs through `./scripts/setup-llmlint.sh`
+  and runs llmlint only through the recipes. It adds nothing to `GITHUB_PATH` for
+  llmlint. Settings grant the recipes or the repository-local path, never a bare
+  `Bash(llmlint:*)`. `check_repo_baseline.py --buildout` runs the audited
+  repository's binary at `llmlint-bin`. When that binary is missing it reports
+  llmlint as missing and does not fall back to `PATH`.
+
+`check_repo_baseline.py` refuses the shared layout. Its fix text is the migration
+recipe for an existing repository.
 
 ## Verification
 
@@ -154,7 +208,9 @@ everything they already check, and reach for llmlint only for the judgment calls
   model-based `lint-llm-diff` step, so a config/suppression/version-bump slip fails
   fast without spending a harness call.
 - [ ] **Install automated.** An idempotent `setup-llmlint.sh` exists (toolchain
-  install; `scripts/setup-llmlint.sh` by default) and `just setup-llmlint` runs
+  install; `scripts/setup-llmlint.sh` by default), installing the pinned
+  `llmlint-cli` into the gitignored, repository-local `.tools/llmlint/` per the
+  contract above, and `just setup-llmlint` runs
   it. The Claude Code `SessionStart` hook in `.claude/settings.json` invokes it —
   directly, or (the recommended layout) via `scripts/session-setup.sh`, which
   provisions `just` first, then hands off to `setup-llmlint.sh`. The hook is what

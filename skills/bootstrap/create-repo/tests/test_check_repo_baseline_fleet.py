@@ -221,7 +221,7 @@ def test_a_quiet_recipe_header_is_a_recipe(tmp_path):
         lint="bunx nx affected -t lint",
     ).replace(
         "lint-llm-diff:\n    @echo lint-llm-diff\n",
-        "@lint-llm-diff *args:\n    llmlint --diff --diff-base origin/main {{args}}\n",
+        "@lint-llm-diff *args:\n    .tools/llmlint/bin/llmlint --diff --diff-base origin/main {{args}}\n",
     )
     assert "@lint-llm-diff *args:" in justfile
     assert "lint-llm-diff" in crb.parse_just_recipes(justfile)

@@ -424,7 +424,8 @@ def render_plan(
         "- [ ] llmlint (buildout) passes once: run "
         "`check_repo_baseline.py /path/to/repo --buildout` (composes and runs the "
         "buildout tier for the recorded stack, then cleans up), or by hand via "
-        "`--llmlint-buildout-config` + `llmlint -c ...`, then delete — do not commit."
+        "`--llmlint-buildout-config` + `.tools/llmlint/bin/llmlint -c ...`, then "
+        "delete — do not commit."
     )
     out.append(
         "- [ ] Repo governance matches: "
@@ -993,6 +994,9 @@ BUDGET_RESULTS_DIR = "target/budget-results/"
 # Every tool a generated workflow installs, at its exact version, among the cached targets'
 # inputs: the same task hash then means the same tools ran it.
 TOOL_PINS_FILE = ".github/ci-tool-versions"
+# The gitignored directory scripts/setup-llmlint.sh installs this repository's own llmlint
+# into, at the `llmlint-cli=` pin of TOOL_PINS_FILE (the contract in references/llmlint.md).
+LLMLINT_TOOL_DIR_IGNORE = "/.tools/llmlint/"
 RUST_TOOLCHAIN_FILE = "rust-toolchain.toml"
 WARM_WORKFLOW_NAME = "rust cache warm"
 # Each Rust project's `test` command compiling without running, which `just ci-warm` runs.
@@ -1898,6 +1902,8 @@ def apply_ci_cd(repo: Path, skill_dir: Path, shape: CiCdShape) -> list[str]:
         changes.append(f"{AGENTS_FILE} states the budget policy")
     ignored_lines = ignored.splitlines()
     wanted = [GATE_RECORD] if GATE_RECORD not in ignored_lines else []
+    if LLMLINT_TOOL_DIR_IGNORE not in ignored_lines:
+        wanted.append(LLMLINT_TOOL_DIR_IGNORE)
     if not {BUDGET_RESULTS_DIR, "target", "target/", "/target", "/target/"} & set(
         ignored_lines
     ):

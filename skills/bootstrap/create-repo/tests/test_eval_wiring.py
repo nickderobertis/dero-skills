@@ -24,6 +24,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from repo_llmlint import MISSING, repo_llmlint
 
 SKILL = Path(__file__).resolve().parent.parent
 EVAL = SKILL / "tests" / "skilltest" / "test_create_repo_skilltest.py"
@@ -87,10 +88,9 @@ def test_the_judged_rules_eval_adopts_real_files(judged_rules_module) -> None:
 
 
 def _llmlint() -> str:
-    # `just bootstrap` installs llmlint via `uv tool`, into ~/.local/bin.
-    installed = Path.home() / ".local" / "bin" / "llmlint"
-    found = str(installed) if installed.is_file() else shutil.which("llmlint")
-    assert found is not None, "llmlint is not installed — run `just bootstrap`"
+    # This checkout's own llmlint, which `just bootstrap` installs into .tools/llmlint.
+    found = repo_llmlint()
+    assert found is not None, MISSING
     return found
 
 

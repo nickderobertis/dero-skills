@@ -8,7 +8,7 @@
 just=1.59.0
 bun=1.4.4
 claude-code=2.1.319
-llmlint-cli=0.4.12
+llmlint-cli=0.4.14
 onevcs-cli=@@ONEVCS_CLI_VERSION@@
 onebudgetspec-cli=@@ONEBUDGETSPEC_VERSION@@
 #% if rust
