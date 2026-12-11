@@ -2203,3 +2203,41 @@ def test_buildout_reports_missing_rather_than_running_an_llmlint_from_path(tmp_p
     )
     assert "run the repository's `just setup-llmlint`" in result.stderr
     assert not calls.exists(), calls.read_text(encoding="utf-8")
+
+
+# Pin files whose reading the installer and the checker must agree on, malformed and
+# ambiguous ones included: a checker that accepts a pin the installer refuses would
+# approve a repository whose installer installs nothing.
+PIN_FILE_CASES = [
+    "llmlint-cli=0.4.14\n",
+    "just=1.59.0\nllmlint-cli=0.4.14\r\n",
+    " llmlint-cli=0.4.14\n",
+    "llmlint-cli = 0.4.14\n",
+    "llmlint-cli=0.4.14 \n",
+    "llmlint-cli=latest\n",
+    "llmlint-cli=0.4_14\n",
+    "llmlint-cli=0.4.١4\n",
+    "llmlint-cli=v0.4.14\nllmlint-cli=0.4.13\n",
+    "llmlint-cli=0.4.14rc1+local.2\n",
+    "llmlint-cli=\n",
+    "",
+]
+
+
+@pytest.mark.parametrize("pins", PIN_FILE_CASES)
+def test_the_checker_reads_the_pin_exactly_as_the_installer_does(tmp_path, pins):
+    # The installer's own read_pin, cut from the template and run in bash as written.
+    template = (ASSETS / "setup-llmlint.sh.template").read_text(encoding="utf-8")
+    read_pin = re.search(r"^read_pin\(\) \{\n.*?^\}\n", template, re.M | re.S)
+    assert read_pin, "assets/setup-llmlint.sh.template no longer defines read_pin()"
+    pin_file = tmp_path / ".github" / "ci-tool-versions"
+    pin_file.parent.mkdir()
+    pin_file.write_text(pins, encoding="utf-8", newline="")
+    installer = subprocess.run(
+        ["bash", "-c", read_pin.group(0) + "read_pin", "read_pin"],
+        env={**os.environ, "PIN_FILE": str(pin_file), "LC_ALL": "C.UTF-8"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (crb.repo_llmlint_pin(tmp_path) or "") == installer.stdout.strip()

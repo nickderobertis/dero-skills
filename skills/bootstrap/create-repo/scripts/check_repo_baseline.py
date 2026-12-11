@@ -2513,15 +2513,20 @@ def skill_llmlint_pin() -> str | None:
 
 
 def repo_llmlint_pin(repo: Path) -> str | None:
-    """The repository's `llmlint-cli=` pin in .github/ci-tool-versions, or None."""
+    """The repository's `llmlint-cli=` pin in .github/ci-tool-versions, or None.
+
+    The grammar is the installer's `read_pin` (assets/setup-llmlint.sh.template): the
+    first whole line `llmlint-cli=<digit>[A-Za-z0-9.+-]*`, carriage returns dropped.
+    `test_the_checker_reads_the_pin_exactly_as_the_installer_does` fails on drift.
+    """
     path = repo / LLMLINT_PIN_FILE
     if not path.is_file():
         return None
-    for line in path.read_text(encoding="utf-8").splitlines():
-        key, sep, value = line.strip().partition("=")
-        if sep and key == LLMLINT_PIN_KEY and re.fullmatch(r"[0-9][\w.+-]*", value):
-            return value
-    return None
+    text = path.read_text(encoding="utf-8").replace("\r", "")
+    match = re.search(
+        rf"^{LLMLINT_PIN_KEY}=([0-9][A-Za-z0-9.+-]*)$", text, re.MULTILINE | re.ASCII
+    )
+    return match.group(1) if match else None
 
 
 def llmlint_migration_fix() -> str:
