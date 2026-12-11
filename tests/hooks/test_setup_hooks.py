@@ -129,6 +129,84 @@ def test_prepare_outside_git_reports_failure_and_recovers(tmp_path):
     assert (tmp_path / ".husky/_/commit-msg").is_file()
 
 
+# llmlint: ignore-block[shell_test_tiers_stay_split] these journeys prove the installer's real `uv tool install` at the pinned release, as SessionStart runs it, so nothing offline can stand in; this project's `hookSetup` input is already exactly the session-setup and setup-llmlint scripts and the pin file, so a project of their own would be scoped to the same files and re-run on the same edits. uv's package cache stays the host's, so a warm run only revalidates the index.
+PIN_LINE_PREFIX = "llmlint-cli="
+# Another llmlint-cli release than the pin, for the replacement journey.
+OTHER_RELEASE = "0.4.13"
+
+
+def pinned_release():
+    pins = (ROOT / ".github/ci-tool-versions").read_text(encoding="utf-8")
+    return next(
+        line.split("=", 1)[1]
+        for line in pins.splitlines()
+        if line.startswith(PIN_LINE_PREFIX)
+    )
+
+
+def scratch_checkout(tmp_path, *, git=True):
+    """This repository's installer scripts and pin file, alone in a scratch directory."""
+    repo = tmp_path / "checkout"
+    (repo / "scripts").mkdir(parents=True)
+    (repo / ".github").mkdir()
+    for name in ("session-setup.sh", "setup-llmlint.sh"):
+        shutil.copy2(ROOT / "scripts" / name, repo / "scripts" / name)
+    shutil.copy2(ROOT / ".github/ci-tool-versions", repo / ".github/ci-tool-versions")
+    if git:
+        run(repo, "git", "init", "-q")
+    return repo
+
+
+class DecoyHome:
+    """A temporary HOME whose .local/bin holds a recording decoy llmlint, first on PATH.
+
+    The decoy is another repository's shared install. uv's package cache stays the
+    host's: a cache write is no install, and a cold cache would download every wheel.
+    """
+
+    def __init__(self, tmp_path):
+        self.home = tmp_path / "home"
+        home_bin = self.home / ".local" / "bin"
+        home_bin.mkdir(parents=True)
+        self.calls = tmp_path / "decoy-calls.log"
+        self.decoy = home_bin / "llmlint"
+        self.decoy.write_text(
+            f'#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "{self.calls}"\necho decoy\n',
+            encoding="utf-8",
+        )
+        self.decoy.chmod(0o755)
+        self.decoy_bytes = self.decoy.read_bytes()
+        cache = run(tmp_path, "uv", "cache", "dir").stdout.strip()
+        self.env = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith(
+                ("UV_TOOL_", "XDG_", "LLMLINT_", "ONEHARNESS_", "CLAUDE")
+            )
+            and k not in ("CI", "VIRTUAL_ENV")
+        }
+        self.env.update(
+            HOME=str(self.home),
+            PATH=f"{home_bin}{os.pathsep}{os.environ['PATH']}",
+            UV_CACHE_DIR=cache,
+        )
+
+    def assert_untouched(self):
+        """The decoy was neither run nor replaced, and nothing landed in the HOME."""
+        assert not self.calls.exists(), self.calls.read_text(encoding="utf-8")
+        assert self.decoy.read_bytes() == self.decoy_bytes
+        installed = sorted(
+            path.relative_to(self.home).as_posix()
+            for path in self.home.rglob("*")
+            if path != self.decoy
+            and path.relative_to(self.home).parts[0] != ".cache"
+            and (path.name == "llmlint" or path.name.startswith("llmlint-cli"))
+        )
+        assert installed == []
+        tools = self.home / ".local" / "share" / "uv" / "tools" / "llmlint-cli"
+        assert not tools.exists()
+
+
 def test_session_setup_installs_this_repositorys_own_llmlint_past_a_decoy(tmp_path):
     """The SessionStart provisioner installs llmlint into the repository, at its pin.
 
@@ -139,66 +217,66 @@ def test_session_setup_installs_this_repositorys_own_llmlint_past_a_decoy(tmp_pa
     never run or replace the decoy, and install nothing into that HOME. uv's package
     cache and the session environment file are the writes it is allowed.
     """
-    repo = tmp_path / "checkout"
-    (repo / "scripts").mkdir(parents=True)
-    (repo / ".github").mkdir()
-    for name in ("session-setup.sh", "setup-llmlint.sh"):
-        shutil.copy2(ROOT / "scripts" / name, repo / "scripts" / name)
-    shutil.copy2(ROOT / ".github/ci-tool-versions", repo / ".github/ci-tool-versions")
-    run(repo, "git", "init", "-q")
-    home = tmp_path / "home"
-    home_bin = home / ".local" / "bin"
-    home_bin.mkdir(parents=True)
-    calls = tmp_path / "decoy-calls.log"
-    decoy = home_bin / "llmlint"
-    decoy.write_text(
-        f'#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "{calls}"\necho decoy\n',
-        encoding="utf-8",
-    )
-    decoy.chmod(0o755)
-    decoy_bytes = decoy.read_bytes()
-    cache = run(tmp_path, "uv", "cache", "dir").stdout.strip()
-    env = {
-        k: v
-        for k, v in os.environ.items()
-        if not k.startswith(("UV_TOOL_", "XDG_", "LLMLINT_", "ONEHARNESS_", "CLAUDE"))
-        and k not in ("CI", "VIRTUAL_ENV")
-    }
+    repo = scratch_checkout(tmp_path)
+    host = DecoyHome(tmp_path)
+    env = host.env
     env_file = tmp_path / "claude-session.env"
-    env.update(
-        HOME=str(home),
-        PATH=f"{home_bin}{os.pathsep}{os.environ['PATH']}",
-        UV_CACHE_DIR=cache,
-        CLAUDE_ENV_FILE=str(env_file),
-    )
+    env["CLAUDE_ENV_FILE"] = str(env_file)
 
     done = run(repo, "bash", "scripts/session-setup.sh", env=env, check=False)
     assert done.returncode == 0, done.stderr
 
-    pins = (ROOT / ".github/ci-tool-versions").read_text(encoding="utf-8")
-    pin = next(
-        line.split("=", 1)[1]
-        for line in pins.splitlines()
-        if line.startswith("llmlint-cli=")
-    )
+    pin = pinned_release()
     llmlint = repo / ".tools" / "llmlint" / "bin" / "llmlint"
     version = run(repo, str(llmlint), "--version", env=env)
     assert version.stdout.strip() == f"llmlint {pin}"
     assert f"ready (llmlint {pin})" in done.stderr
-    # The decoy was neither run nor replaced, and nothing landed in the shared HOME.
-    assert not calls.exists(), calls.read_text(encoding="utf-8")
-    assert decoy.read_bytes() == decoy_bytes
-    installed = sorted(
-        path.relative_to(home).as_posix()
-        for path in home.rglob("*")
-        if path != decoy
-        and path.relative_to(home).parts[0] != ".cache"
-        and (path.name == "llmlint" or path.name.startswith("llmlint-cli"))
-    )
-    assert installed == []
-    assert not (home / ".local" / "share" / "uv" / "tools" / "llmlint-cli").exists()
+    host.assert_untouched()
     # The session's PATH gains the repository's own bin directory, nothing shared.
     assert (
         f'export PATH={repo / ".tools" / "llmlint" / "bin"}:"$PATH"\n'
         in env_file.read_text(encoding="utf-8")
     )
+
+
+def test_setup_llmlint_reads_its_pin_outside_git_and_replaces_another_release(
+    tmp_path,
+):
+    """The installer outside a Git worktree: pin refusals, then a release replaced.
+
+    With no worktree it finds the repository as its script directory's parent. A
+    missing or malformed pin is reported and installs nothing, yet setup exits 0; a
+    copy at another release than the pin is replaced by the pinned one.
+    """
+    repo = scratch_checkout(tmp_path, git=False)
+    host = DecoyHome(tmp_path)
+    pin_file = repo / ".github" / "ci-tool-versions"
+    llmlint = repo / ".tools" / "llmlint" / "bin" / "llmlint"
+    no_pin = "no llmlint-cli=<version> line in .github/ci-tool-versions"
+
+    def setup():
+        done = run(repo, "bash", "scripts/setup-llmlint.sh", env=host.env, check=False)
+        assert done.returncode == 0, done.stderr
+        return done.stderr
+
+    pins = pin_file.read_text(encoding="utf-8")
+    pin_file.unlink()
+    assert no_pin in setup()
+    pin_file.write_text("llmlint-cli=latest\n", encoding="utf-8")
+    assert no_pin in setup()
+    assert not llmlint.exists()
+
+    pin_file.write_text(
+        pins.replace(
+            f"{PIN_LINE_PREFIX}{pinned_release()}", PIN_LINE_PREFIX + OTHER_RELEASE
+        ),
+        encoding="utf-8",
+    )
+    assert f"ready (llmlint {OTHER_RELEASE})" in setup()
+    pin_file.write_text(pins, encoding="utf-8")
+    replaced = setup()
+    assert f"installing llmlint-cli=={pinned_release()}" in replaced
+    version = run(repo, str(llmlint), "--version", env=host.env)
+    assert version.stdout.strip() == f"llmlint {pinned_release()}"
+    host.assert_untouched()
+# llmlint: ignore-end[shell_test_tiers_stay_split]

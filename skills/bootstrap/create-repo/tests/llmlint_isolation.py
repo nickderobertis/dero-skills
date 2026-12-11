@@ -33,7 +33,9 @@ _AMBIENT_PREFIXES = (
 )
 
 _DOUBLED_JUDGE = """\
-#!{python}
+# /// script
+# dependencies = []
+# ///
 import json, os, sys
 
 args = sys.argv[1:]
@@ -123,7 +125,15 @@ def isolated_host(tmp_path: Path) -> IsolatedHost:
     judge_dir = tmp_path / "judge"
     judge_dir.mkdir()
     judge = judge_dir / "claude"
-    judge.write_text(_DOUBLED_JUDGE.format(python=sys.executable), encoding="utf-8")
+    judge_script = judge.with_name("judge.py")
+    judge_script.write_text(_DOUBLED_JUDGE.format(), encoding="utf-8")
+    # Launched through uv, on the interpreter running the tests: no download, no env.
+    judge.write_text(
+        "#!/usr/bin/env bash\n"
+        f'exec uv run --quiet --no-project --python "{sys.executable}" '
+        f'--script "{judge_script}" "$@"\n',
+        encoding="utf-8",
+    )
     judge.chmod(0o755)
     # uv's package cache stays the host's own: a cache write is no install, and a
     # cold one would download every wheel again on each run.

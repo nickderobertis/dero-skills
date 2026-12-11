@@ -137,6 +137,7 @@ class Installed:
         self.env_file = env_file
 
 
+# llmlint: ignore-block[expensive_tests_stay_behind_their_own_edge, shell_test_tiers_stay_split] the installer's real `uv tool install` at the pinned release is what these journeys prove, so no recording can stand in; the merge path's `check` must prove the composed layout, and this project depends only on the skill it drives, which the installer, templates and consumers all sit in. uv's package cache stays the host's, so a warm run only revalidates the index.
 def install(tmp_path: Path) -> Installed:
     host = isolated_host(tmp_path)
     repo = compose_repository(tmp_path / "repo")
@@ -145,6 +146,54 @@ def install(tmp_path: Path) -> Installed:
         repo, host, "bash", "scripts/setup-llmlint.sh", CLAUDE_ENV_FILE=str(env_file)
     )
     return Installed(repo, host, setup, env_file)
+
+
+# Another llmlint-cli release than the pin, for the replacement journey.
+OTHER_RELEASE = "0.4.13"
+
+
+def test_the_installer_reads_its_pin_outside_git_and_replaces_another_release(
+    tmp_path,
+):
+    """The generated installer outside a Git worktree, against its pin file.
+
+    With no worktree it finds the repository as its script directory's parent. A
+    missing or malformed pin is reported and installs nothing, yet setup exits 0; a
+    copy at another release than the pin is replaced by the pinned one.
+    """
+    host = isolated_host(tmp_path)
+    repo = compose_repository(tmp_path / "repo")
+    shutil.rmtree(repo / ".git")
+    pin_file = repo / ".github" / "ci-tool-versions"
+    pins = pin_file.read_text(encoding="utf-8")
+    pin = pinned_release(repo)
+    no_pin = "no llmlint-cli=<version> line in .github/ci-tool-versions"
+
+    def setup() -> str:
+        done = run(repo, host, "bash", "scripts/setup-llmlint.sh")
+        assert done.returncode == 0, done.stderr
+        return done.stderr
+
+    pin_file.unlink()
+    assert no_pin in setup()
+    pin_file.write_text("llmlint-cli=latest\n", encoding="utf-8")
+    assert no_pin in setup()
+    assert not (repo / LLMLINT_BIN).exists()
+
+    pin_file.write_text(
+        pins.replace(f"llmlint-cli={pin}\n", f"llmlint-cli={OTHER_RELEASE}\n"),
+        encoding="utf-8",
+    )
+    assert f"ready (llmlint {OTHER_RELEASE})" in setup()
+    pin_file.write_text(pins, encoding="utf-8")
+    assert f"installing llmlint-cli=={pin}" in setup()
+    version = run(repo, host, str(repo / LLMLINT_BIN), "--version")
+    assert version.stdout.strip() == f"llmlint {pin}"
+    host.assert_decoy_untouched()
+    assert host.home_llmlint_installs() == []
+
+
+# llmlint: ignore-end[expensive_tests_stay_behind_their_own_edge, shell_test_tiers_stay_split]
 
 
 @pytest.fixture(scope="module")

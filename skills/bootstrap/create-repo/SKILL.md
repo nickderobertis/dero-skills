@@ -163,12 +163,9 @@ clone, run one command, and trust.
    back to one on PATH), and run `setup_github_governance.py --verify` to confirm the
    repo-side branch protection the filesystem can't see. The repo is not done until
    `just upgrade`, the checker with `--buildout`, and the governance `--verify` all
-   pass — fix failures, don't narrate them. Retrofitting or refreshing a repo
-   whose llmlint is the shared `~/.local/bin` install (any `uv tool install` of
-   `llmlint-cli` without a repository tool dir, a bare `llmlint` in a recipe, Nx
-   target, CI step or settings grant): the checker reports it as an ERROR whose
-   fix is the full migration to the repository-local layout — follow it, then
-   re-run the checker until the llmlint install reports OK.
+   pass — fix failures, don't narrate them. On a retrofit or refresh, follow the
+   checker's llmlint fixes as written and re-run it until it reports OK that
+   llmlint is the repository's own.
 
 ## Verification (run before handing off)
 

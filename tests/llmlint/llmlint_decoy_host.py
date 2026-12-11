@@ -33,7 +33,9 @@ _AMBIENT_PREFIXES = (
 )
 
 _DOUBLED_JUDGE = """\
-#!{python}
+# /// script
+# dependencies = []
+# ///
 import json, os, sys
 
 args = sys.argv[1:]
@@ -101,7 +103,15 @@ def decoy_host(tmp_path: Path) -> DecoyHost:
     )
     decoy.chmod(0o755)
     judge = tmp_path / "doubled-judge"
-    judge.write_text(_DOUBLED_JUDGE.format(python=sys.executable), encoding="utf-8")
+    judge_script = judge.with_name("judge.py")
+    judge_script.write_text(_DOUBLED_JUDGE.format(), encoding="utf-8")
+    # Launched through uv, on the interpreter running the tests: no download, no env.
+    judge.write_text(
+        "#!/usr/bin/env bash\n"
+        f'exec uv run --quiet --no-project --python "{sys.executable}" '
+        f'--script "{judge_script}" "$@"\n',
+        encoding="utf-8",
+    )
     judge.chmod(0o755)
     cache = subprocess.run(
         ["uv", "cache", "dir"], capture_output=True, text=True, check=True

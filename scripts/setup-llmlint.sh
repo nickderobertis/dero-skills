@@ -7,16 +7,9 @@
 # steps; CI and `just setup-llmlint` run it directly. Every step tolerates failure
 # and the script always exits 0, so a flaky install never breaks session startup.
 #
-# The layout is the contract in the create-repo skill's references/llmlint.md:
-#   * the release is the `llmlint-cli=` line of .github/ci-tool-versions, the file
-#     CI reads too, so a session and the pull-request check run the same llmlint;
-#   * `uv tool install` puts it in .tools/llmlint/ (gitignored), with UV_TOOL_DIR and
-#     UV_TOOL_BIN_DIR pointed there, and links the `oneharness` it resolves with
-#     beside it — nothing goes to ~/.local/bin or uv's user tool directory, so no
-#     other repository's install can change this one's llmlint, or this one theirs;
-#   * it reinstalls only when that binary is missing or reports another release.
-# Recipes run .tools/llmlint/bin/llmlint by path; inside a Claude Code session this
-# also puts that one in-repository directory on PATH for ad-hoc `llmlint rules`.
+# The layout it installs — the pinned release, the gitignored tool directory and
+# the binary every consumer runs by path — is the contract in the create-repo
+# skill's references/llmlint.md.
 #
 # Harness selection: the committed `oneharness.toml` is in fallback mode (codex +
 # gpt-6.1-sol primary, claude-code + opus-4.8 secondary), so no `ONEHARNESS_*`
