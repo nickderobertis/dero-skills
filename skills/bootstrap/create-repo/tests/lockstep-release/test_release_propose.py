@@ -203,8 +203,12 @@ def test_an_argument_is_an_invalid_invocation(lockstep):
     assert "it takes no arguments and received 1" in proposed.stderr
 
 
-@pytest.mark.parametrize("created", ["../outside", "/etc/hosts", "a/../../outside"])
-def test_a_created_file_outside_the_repository_is_refused(lockstep, created):
+@pytest.mark.parametrize(
+    "created", ["../outside", "/etc/hosts", "a/../../outside", ".", "js", "missing"]
+)
+def test_a_created_entry_that_is_no_file_inside_the_repository_is_refused(
+    lockstep, created
+):
     target = lockstep.repo / "target"
     target.mkdir(exist_ok=True)
     (target / "release-proposal").write_text("0.1.1\n")
@@ -212,5 +216,5 @@ def test_a_created_file_outside_the_repository_is_refused(lockstep, created):
     (target / "release-created").write_text(f"{created}\n")
     proposed = lockstep.propose()
     assert proposed.returncode == 1
-    assert f"names '{created}', not a path inside the repository" in proposed.stderr
+    assert f"names '{created}', not a file inside the repository" in proposed.stderr
     assert lockstep.pulls() == []

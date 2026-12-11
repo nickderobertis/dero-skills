@@ -61,8 +61,8 @@ if [ -f target/release-created ]; then
     fail "cannot read target/release-created" "run bun scripts/release-select.mjs again, which writes it"
 fi
 for path in "${created[@]}"; do
-  [[ -n "$path" && "$path" != /* && "/$path/" != */../* ]] ||
-    fail "target/release-created names '$path', not a path inside the repository" "run bun scripts/release-select.mjs again, which writes it"
+  [[ -n "$path" && "$path" != /* && "/$path/" != */../* && -f "$path" && ! -L "$path" ]] ||
+    fail "target/release-created names '$path', not a file inside the repository" "run bun scripts/release-select.mjs again, which writes it"
 done
 # --literal-pathspecs: a created file's name is a path, never a pattern.
 output="$({ git checkout --quiet -B "$branch" && git add --update &&

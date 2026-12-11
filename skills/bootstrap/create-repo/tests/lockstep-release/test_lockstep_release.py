@@ -265,6 +265,16 @@ def test_a_release_plz_that_cannot_run_is_an_invalid_invocation(lockstep):
     assert "is not runnable" in selected.stderr
 
 
+def test_a_change_to_an_unpublished_dependency_of_a_package_proposes_its_release(
+    lockstep,
+):
+    lockstep.change("shared", "feat(shared): a helper the plugin uses")
+    selected = lockstep.select()
+    assert selected.returncode == 0, selected.stderr
+    assert lockstep.proposal() == "0.2.0"
+    assert lockstep.versions() == all_at("0.2.0")
+
+
 def test_a_feature_confined_to_an_unpublished_crate_proposes_nothing(lockstep):
     lockstep.change("internal", "feat(internal): a new helper")
     selected = lockstep.select()
@@ -419,6 +429,22 @@ def test_the_repositorys_set_version_hook_moves_the_rest_into_the_proposal(locks
     for path in ("VERSION", "RELEASED"):
         shown = run(["git", "show", f"{BRANCH}:{path}"], cwd=lockstep.origin)
         assert shown.stdout == "0.1.1\n", (path, shown.stderr)
+
+
+def test_a_created_file_named_like_pathspec_magic_is_committed_alone(lockstep):
+    lockstep.land(
+        "build: write release notes",
+        {"scripts/set-version.sh": 'printf "%s\\n" "$1" > ":(glob)notes*"\n'},
+    )
+    lockstep.change("npm", "fix(plugin): close the reporter")
+    # An untracked file of the run's own, which the name read as a glob would match.
+    (lockstep.repo / "notes-draft").write_text("not for the release\n")
+    proposed = lockstep.release_job()
+    assert proposed.returncode == 0, proposed.stderr
+    shipped = run(
+        ["git", "ls-tree", "--name-only", BRANCH], cwd=lockstep.origin
+    ).stdout.split("\n")
+    assert ":(glob)notes*" in shipped and "notes-draft" not in shipped
 
 
 @pytest.mark.parametrize(

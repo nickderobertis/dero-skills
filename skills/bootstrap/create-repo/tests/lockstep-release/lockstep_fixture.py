@@ -77,7 +77,17 @@ WORKSPACE = {
     + "\n",
     "js/plugin/src/index.js": "export const value = 1;\n",
     "js/plugin/project.json": json.dumps(
-        {"name": "demo-plugin", "root": "js/plugin", "targets": {}}
+        {
+            "name": "demo-plugin",
+            "root": "js/plugin",
+            "targets": {},
+            "implicitDependencies": ["demo-shared"],
+        }
+    ),
+    # An unpublished project the npm plugin depends on: Nx reaches the plugin through it.
+    "js/shared/src/index.js": "export const shared = 1;\n",
+    "js/shared/project.json": json.dumps(
+        {"name": "demo-shared", "root": "js/shared", "targets": {}}
     ),
     # An Nx project that publishes nothing: its commits never start a release.
     "tools/docs/project.json": json.dumps(
@@ -93,9 +103,11 @@ SOURCES = {
     "python": "python/sdk/src/demo_sdk/__init__.py",
     "npm": "js/plugin/src/index.js",
     "docs": "tools/docs/README.md",
+    "shared": "js/shared/src/index.js",
 }
 
 # llmlint: ignore-block[e2e_not_mocked] The task fixes gh, the hosting API's CLI, as the one boundary these journeys double: the scripts, git, the real scratch origin, Nx and cargo all run for real. release-plz's real `update` asks crates.io for each crate's published version, so offline it can only be stood in for; the selector reads back nothing of it but the manifest versions it writes, which this double writes the way release-plz 0.3.167 does.
+# llmlint: ignore-block[contracts_have_one_source_or_a_drift_gate] Neither double has a tool to be reconciled against here. The task fixes gh as the boundary these journeys double, offline, so no run of the real gh reaches its pull-request API to compare (the CLI calls this double answers are the four release-propose.sh makes, and their flags are gh's documented ones). release-plz's real `update` reads each crate's last release from crates.io, where a scratch workspace's crates never are. What the selector relies on of release-plz is narrower than its double: the versions it reads back from the manifests, refused when they move back, with everything it wrote discarded.
 # gh, recording pull requests in $GH_DOUBLE_STATE and answering the calls release-propose.sh
 # makes; `--json` and `--jq` are applied for real. GH_DOUBLE_FAIL=<verb> fails that verb as
 # an API outage would, and GH_DOUBLE_LIST replaces what `pr list` prints.
@@ -135,7 +147,6 @@ case "$verb" in
 esac
 """
 
-# llmlint: ignore-block[contracts_have_one_source_or_a_drift_gate] No check can run the real release-plz against this double: its `update` reads each crate's last release from crates.io, where a scratch workspace's crates never are, so no offline or external journey reaches the writes this restates. What the selector relies on is narrower than the double: the versions it reads back from the manifests, which it refuses when they move back, with everything release-plz wrote discarded either way.
 # release-plz's `update`, writing what release-plz 0.3.167 writes once it has decided: it
 # moves the version of each crate it releases where that crate states it —
 # [workspace.package] for an inheriting crate, the crate's own [package] otherwise — and
