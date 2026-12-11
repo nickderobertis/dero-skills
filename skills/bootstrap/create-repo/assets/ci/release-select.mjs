@@ -13,7 +13,7 @@
 // manifest is at the proposed version, or nothing proposed one; 1 a step failed;
 // 2 invalid invocation.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -38,15 +38,30 @@ function fail(problem, next, status = 1) {
 const root = fileURLToPath(new URL('..', import.meta.url));
 const realRoot = realpathSync(root);
 
-// The absolute path of a file this reads or writes, refused where it — or a symlinked parent —
-// resolves outside the checkout, so nothing outside it is ever read as or rewritten for it.
+// The absolute path of a file this reads or writes, refused where any symlink on the way to
+// it — dangling or not — leads outside the checkout, so nothing outside is read or written.
 function own(path) {
-  const absolute = join(root, path);
-  const real = existsSync(absolute) ? relative(realRoot, realpathSync(absolute)) : '';
-  if (real === '..' || real.startsWith(`..${sep}`) || isAbsolute(real)) {
-    fail(`${path} resolves to ${realpathSync(absolute)}, not a file inside the repository`, 'replace the symlink with the file itself');
+  let at = root;
+  for (const part of path.split('/')) {
+    at = join(at, part);
+    let stat;
+    try {
+      stat = lstatSync(at);
+    } catch {
+      break;
+    }
+    if (!stat.isSymbolicLink()) continue;
+    let real;
+    try {
+      real = relative(realRoot, realpathSync(at));
+    } catch {
+      real = '..';
+    }
+    if (real === '..' || real.startsWith(`..${sep}`) || isAbsolute(real)) {
+      fail(`${path} resolves through a symlink out of the repository (${relative(root, at)})`, 'replace the symlink with the file itself');
+    }
   }
-  return absolute;
+  return join(root, path);
 }
 
 function run(command, args, problem, next, env = {}) {
@@ -173,8 +188,8 @@ function publishedManifests(projectRoot) {
 }
 
 function publishedProjects() {
-  mkdirSync(join(root, 'target'), { recursive: true });
-  const graphFile = join(root, 'target', 'release-graph.json');
+  mkdirSync(own('target'), { recursive: true });
+  const graphFile = own('target/release-graph.json');
   // llmlint: ignore[scripts_runtime_independent] The composed Rust workspace this ships into is an Nx graph the composer writes (nx.json, the nx pin in package.json) and the workflow installs with `just bootstrap` first; the selection contract is that graph, so this asks the consumer's own Nx, never this repository's tooling.
   run('bunx', ['nx', 'graph', `--file=${graphFile}`], 'nx could not write the project graph', 'fix what it reports (just bootstrap installs the workspace)', { NX_DAEMON: 'false' });
   const nodes = readJson('target/release-graph.json')?.graph?.nodes;
@@ -325,10 +340,10 @@ function writeChangelog(tag, version, commits) {
 }
 
 function record(proposal, notes = '', created = []) {
-  mkdirSync(join(root, 'target'), { recursive: true });
-  writeFileSync(join(root, 'target', 'release-proposal'), `${proposal}\n`);
-  writeFileSync(join(root, 'target', 'release-notes.md'), notes);
-  writeFileSync(join(root, 'target', 'release-created'), created.map((path) => `${path}\n`).join(''));
+  mkdirSync(own('target'), { recursive: true });
+  writeFileSync(own('target/release-proposal'), `${proposal}\n`);
+  writeFileSync(own('target/release-notes.md'), notes);
+  writeFileSync(own('target/release-created'), created.map((path) => `${path}\n`).join(''));
 }
 
 if (process.argv.length > 2) fail(`it takes no arguments and received ${process.argv.length - 2}`, 'run it bare', 2);

@@ -559,21 +559,45 @@ def test_a_malformed_manifest_is_refused_naming_it(lockstep, files, problem):
     assert problem in selected.stderr
 
 
-@pytest.mark.parametrize("path", ["js/plugin/package.json", "CHANGELOG.md"])
-def test_a_file_symlinked_out_of_the_checkout_is_refused_untouched(lockstep, path):
+@pytest.mark.parametrize(
+    ("link", "path", "dangling"),
+    [
+        ("js/plugin/package.json", "js/plugin/package.json", False),
+        ("CHANGELOG.md", "CHANGELOG.md", False),
+        ("CHANGELOG.md", "CHANGELOG.md", True),
+        ("target", "target", False),
+    ],
+    ids=["manifest", "changelog", "dangling-changelog", "target-directory"],
+)
+def test_a_file_symlinked_out_of_the_checkout_is_refused_untouched(
+    lockstep, link, path, dangling
+):
     outside = lockstep.root / "outside"
-    original = (lockstep.repo / path).read_text()
-    outside.write_text(original)
-    (lockstep.repo / path).unlink()
-    (lockstep.repo / path).symlink_to(outside)
-    lockstep.land("chore: link a file")
+    if (lockstep.repo / link).is_file():
+        if not dangling:
+            outside.write_text((lockstep.repo / link).read_text())
+        (lockstep.repo / link).unlink()
+    else:
+        outside.mkdir()
+    (lockstep.repo / link).symlink_to(outside)
+    if link != "target":
+        # A tracked symlink; target/ is the run's own, never committed.
+        lockstep.land("chore: link a file")
     lockstep.change("npm", "feat(plugin): report durations")
+    before = sorted(p.name for p in lockstep.root.iterdir())
+    contents = outside.read_text() if outside.is_file() else None
     selected = lockstep.select()
     assert selected.returncode == 1
-    assert f"{path} resolves to {outside}, not a file inside the repository" in (
+    assert f"resolves through a symlink out of the repository ({link})" in (
         selected.stderr
-    )
-    assert outside.read_text() == original
+    ), selected.stderr
+    assert path in selected.stderr
+    # Nothing outside the checkout was written or created.
+    assert sorted(p.name for p in lockstep.root.iterdir()) == before
+    if contents is not None:
+        assert outside.read_text() == contents
+    elif outside.is_dir():
+        assert list(outside.iterdir()) == []
 
 
 def test_a_workspace_without_a_root_cargo_toml_is_an_invalid_invocation(lockstep):
