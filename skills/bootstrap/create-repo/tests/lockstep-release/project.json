@@ -1,0 +1,21 @@
+{
+  "name": "bootstrap-create-repo-lockstep-release",
+  "root": "skills/bootstrap/create-repo/tests/lockstep-release",
+  "projectType": "library",
+  "tags": ["type:e2e", "lang:python"],
+  "targets": {
+    "format": {
+      "command": "uv run ruff format skills/bootstrap/create-repo/tests/lockstep-release"
+    },
+    "format-check": {
+      "command": "uv run ruff format --check skills/bootstrap/create-repo/tests/lockstep-release"
+    },
+    "lint": {
+      "command": "uv run ruff check skills/bootstrap/create-repo/tests/lockstep-release"
+    },
+    "test": {
+      "command": "uv run pytest skills/bootstrap/create-repo/tests/lockstep-release",
+      "inputs": ["default", "nxRelease", "lockstepReleaseFixture"]
+    }
+  }
+}

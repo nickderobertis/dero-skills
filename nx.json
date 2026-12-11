@@ -92,6 +92,17 @@
       "{workspaceRoot}/skills/bootstrap/create-repo/scripts/compose_repo_plan.py",
       "{workspaceRoot}/skills/bootstrap/create-repo/tests/ci_cd_shape.py",
       "{workspaceRoot}/skills/bootstrap/create-repo/tests/baseline_repo.py"
+    ],
+    "lockstepReleaseFixture": [
+      "{workspaceRoot}/skills/bootstrap/create-repo/assets/ci/release-select.mjs",
+      "{workspaceRoot}/skills/bootstrap/create-repo/assets/ci/release-propose.sh",
+      "{workspaceRoot}/skills/bootstrap/create-repo/assets/release-plz.yml.template",
+      "{workspaceRoot}/skills/bootstrap/create-repo/assets/justfile.template",
+      "{workspaceRoot}/skills/bootstrap/create-repo/references/releasing.md",
+      "{workspaceRoot}/skills/bootstrap/create-repo/scripts/compose_repo_plan.py",
+      "{workspaceRoot}/skills/bootstrap/create-repo/tests/ci_cd_shape.py",
+      "{workspaceRoot}/skills/bootstrap/create-repo/tests/baseline_repo.py",
+      "{workspaceRoot}/skills/bootstrap/create-repo/tests/conftest.py"
     ]
   },
   "targetDefaults": {

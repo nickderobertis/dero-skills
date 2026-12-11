@@ -88,8 +88,9 @@ Checks:
     keeps it off the required-checks set. It posts every suppression a PR adds,
     so a high-level review sees the checks the change switched off.
   * A release pull request merges itself: a workflow under .github/workflows/
-    that opens one (a step whose `run` invokes `release-plz release-pr`, or a
-    step using `release-plz/action` with `command: release-pr`) also arms
+    that opens one (a step whose `run` invokes `release-plz release-pr` or the
+    composed lockstep proposal step `scripts/release-propose.sh`, or a step
+    using `release-plz/action` with `command: release-pr`) also arms
     auto-merge on it — a step running `gh pr merge` with `--auto`, or naming
     GitHub's `enablePullRequestAutoMerge`, in its own `run` or in a `just`
     recipe that `run` invokes. Otherwise a person has to merge every release.
@@ -474,9 +475,11 @@ NOTIGNORED_FORK_GUARD_RE = re.compile(
 # defined once in references/releasing.md (the test suite holds the two equal).
 RELEASE_PR_CHECKPOINT_PHRASE = "the release PR is a human checkpoint"
 
-# A workflow step that opens a release pull request: release-plz's CLI, or its
-# action run with `command: release-pr`.
-RELEASE_PR_RUN_RE = re.compile(r"\brelease-plz\s+release-pr\b")
+# A workflow step that opens a release pull request: release-plz's CLI, the composed
+# lockstep proposal step, or release-plz's action run with `command: release-pr`.
+RELEASE_PR_RUN_RE = re.compile(
+    r"\brelease-plz\s+release-pr\b|\bscripts/release-propose\.sh\b"
+)
 RELEASE_PLZ_ACTION_RE = re.compile(r"^\s*release-plz/action(?:@|$)")
 RELEASE_PR_COMMAND_RE = re.compile(
     r"""^\s*command:\s*(["']?)release-pr\1\s*$""", re.MULTILINE

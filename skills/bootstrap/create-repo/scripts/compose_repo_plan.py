@@ -1098,6 +1098,21 @@ CI_CD_FILES: tuple[CiCdFile, ...] = (
     CiCdFile(
         "scripts/coverage-unit.sh", "assets/ci/coverage-unit.sh", False, True, "rust"
     ),
+    # The lockstep release over every published package (references/releasing.md).
+    CiCdFile(
+        "scripts/release-select.mjs",
+        "assets/ci/release-select.mjs",
+        False,
+        False,
+        "rust",
+    ),
+    CiCdFile(
+        "scripts/release-propose.sh",
+        "assets/ci/release-propose.sh",
+        False,
+        True,
+        "rust",
+    ),
     CiCdFile(
         "scripts/coverage-merge.mjs",
         "assets/ci/coverage-merge.mjs",
