@@ -1,24 +1,11 @@
 // Chooses the next lockstep release of every package this repository publishes, and
 // moves every published manifest and CHANGELOG.md to it, before
-// scripts/release-propose.sh opens or updates the release pull request.
-//
-// The contract is references/releasing.md's "Lockstep across many manifests" in the
-// create-repo skill:
-//   - A published project is an Nx project whose root holds a Cargo package not
-//     marked `publish = false`, a package.json that is not `private`, or a pyproject.toml with a [project] uv
-//     does not mark `package = false`: the packages .github/release-published-paths
-//     was derived from, found again on every run so a package added later counts.
-//   - Each Conventional Commit since the tag of the current version (`vX.Y.Z`,
-//     from the root Cargo.toml) that Nx says affects a published project decides a
-//     level: `feat` a minor; `fix`, `perf`, `refactor` and `build` a patch; a `!` or
-//     a BREAKING CHANGE footer a major from 1.0 and a minor before it.
-//   - With RELEASE_PLZ naming a release-plz binary, its `update` decides one more
-//     level for the crates; what it wrote is discarded, so it never masks a stronger
-//     level another package's commit decided.
-//   - The release is the strongest of every level, and every manifest moves to it.
+// scripts/release-propose.sh opens or updates the release pull request. The selection
+// contract is references/releasing.md's "Selecting a mixed workspace's lockstep release
+// level" in the create-repo skill.
 //
 // Usage: bun scripts/release-select.mjs
-//   RELEASE_PLZ  optional release-plz binary whose decision joins the others.
+//   RELEASE_PLZ  optional release-plz binary whose `update` decision joins the others.
 //
 // Records `X.Y.Z` or `none` in target/release-proposal and the new CHANGELOG.md
 // section in target/release-notes.md. One line on success. Exit codes: 0 every
@@ -26,15 +13,21 @@
 // 2 invalid invocation.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const LEVELS = ['none', 'patch', 'minor', 'major'];
+// Held to references/releasing.md's bump policy by the create-repo skill's tests/lockstep-release/.
 const RELEASE_TYPES = { feat: 'minor', fix: 'patch', perf: 'patch', refactor: 'patch', build: 'patch' };
 const GROUPS = { feat: 'Added', fix: 'Fixed', perf: 'Performance', refactor: 'Other', build: 'Other' };
 const VERSION_RE = /^(\d+)\.(\d+)\.(\d+)$/;
-// The same directories published_paths() leaves out: test fixtures publish nothing.
-const UNPUBLISHED_PARTS = new Set(['node_modules', 'target', '.git', 'tests', 'fixtures', '.venv']);
+// compose_repo_plan.py's published_paths() rules, per ecosystem; the skill's tests/lockstep-release/
+// holds the two classifiers equal over one workspace.
+const SKIPPED_PARTS = {
+  cargo: new Set(['node_modules', 'target', '.git', 'tests', 'fixtures']),
+  npm: new Set(['node_modules', '.git', 'tests', 'fixtures']),
+  python: new Set(['node_modules', '.git', '.venv', 'tests', 'fixtures']),
+};
 
 function fail(problem, next, status = 1) {
   process.stderr.write(`release-select: ${problem}; ${next}\n`);
@@ -70,17 +63,40 @@ function readJson(relative) {
   }
 }
 
-// The lockstep version: [workspace.package], or the root crate's own.
+const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+// A manifest's version: { version } where it states one, { inherits: true } where it takes
+// the root's (`version.workspace = true`) or its build backend's (`dynamic`).
+function manifestVersion(kind, path) {
+  if (kind === 'npm') {
+    const version = readJson(path).version;
+    if (typeof version === 'string' && VERSION_RE.test(version)) return { version };
+    fail(`${path} states version ${JSON.stringify(version)}, not X.Y.Z`, 'state the lockstep version there');
+  }
+  const data = readToml(path);
+  if (kind === 'python') {
+    const { project } = data;
+    if (!isObject(project)) fail(`${path} has no [project] table`, 'add one, or stop publishing it');
+    const dynamic = project.dynamic ?? [];
+    if (!Array.isArray(dynamic) || !dynamic.every((field) => typeof field === 'string')) {
+      fail(`${path} states [project] dynamic ${JSON.stringify(dynamic)}, not a list of field names`, 'make it a list of strings');
+    }
+    if (project.version === undefined && dynamic.includes('version')) return { inherits: true };
+    if (typeof project.version === 'string' && VERSION_RE.test(project.version)) return { version: project.version };
+    fail(`${path} states [project] version ${JSON.stringify(project.version)}, not X.Y.Z`, 'state the lockstep version, or list `version` in [project] dynamic');
+  }
+  const table = path === 'Cargo.toml' && isObject(data.workspace?.package) ? data.workspace.package : data.package;
+  const version = table?.version;
+  if (path !== 'Cargo.toml' && isObject(version) && version.workspace === true) return { inherits: true };
+  if (typeof version === 'string' && VERSION_RE.test(version)) return { version };
+  return fail(`${path} states version ${JSON.stringify(version)}, not X.Y.Z or \`version.workspace = true\``, 'state the lockstep version there');
+}
+
 function lockstepVersion() {
   if (!existsSync(join(root, 'Cargo.toml'))) {
     fail('there is no root Cargo.toml to read the lockstep version from', 'run it in a composed Rust workspace', 2);
   }
-  const cargo = readToml('Cargo.toml');
-  const version = cargo.workspace?.package?.version ?? cargo.package?.version;
-  if (typeof version !== 'string' || !VERSION_RE.test(version)) {
-    fail(`the root Cargo.toml states version ${JSON.stringify(version)}, not X.Y.Z`, 'set [workspace.package] version to the released version');
-  }
-  return version;
+  return manifestVersion('cargo', 'Cargo.toml').version;
 }
 
 function levelOf(message, major) {
@@ -109,34 +125,56 @@ function levelBetween(before, after) {
   return b[2] !== a[2] ? 'patch' : 'none';
 }
 
+function optional(path, field, value, type) {
+  if (value !== undefined && !type(value)) fail(`${path} states ${field} ${JSON.stringify(value)}, which is not valid there`, 'fix the manifest, then rerun');
+  return value;
+}
+
+// Which of a project's manifests publish, by compose_repo_plan.py's published_paths() rules.
+function publishedManifests(projectRoot) {
+  const at = (file) => (projectRoot === '.' ? file : `${projectRoot}/${file}`);
+  const skipped = (kind) => projectRoot.split('/').some((part) => SKIPPED_PARTS[kind].has(part));
+  const manifests = [];
+  if (!skipped('cargo') && existsSync(join(root, at('Cargo.toml')))) {
+    const data = readToml(at('Cargo.toml'));
+    const crate = optional(at('Cargo.toml'), '[package]', data.package, isObject);
+    const publish = crate && optional(at('Cargo.toml'), 'publish', crate.publish, (v) => typeof v === 'boolean' || (Array.isArray(v) && v.every((r) => typeof r === 'string')));
+    if (crate && publish !== false) manifests.push({ kind: 'cargo', path: at('Cargo.toml') });
+  }
+  if (!skipped('npm') && existsSync(join(root, at('package.json')))) {
+    const data = readJson(at('package.json'));
+    if (!isObject(data)) fail(`${at('package.json')} is not a JSON object`, 'fix it, then rerun');
+    if (optional(at('package.json'), 'private', data.private, (v) => typeof v === 'boolean') !== true) {
+      manifests.push({ kind: 'npm', path: at('package.json') });
+    }
+  }
+  if (!skipped('python') && existsSync(join(root, at('pyproject.toml')))) {
+    const data = readToml(at('pyproject.toml'));
+    const project = optional(at('pyproject.toml'), '[project]', data.project, isObject);
+    const uv = optional(at('pyproject.toml'), '[tool.uv]', data.tool?.uv, isObject);
+    const packaged = optional(at('pyproject.toml'), '[tool.uv] package', uv?.package, (v) => typeof v === 'boolean');
+    if (project && packaged !== false) manifests.push({ kind: 'python', path: at('pyproject.toml') });
+  }
+  return manifests;
+}
+
 // Each published project's manifests, by Nx project name.
 function publishedProjects() {
   mkdirSync(join(root, 'target'), { recursive: true });
   const graphFile = join(root, 'target', 'release-graph.json');
+  // llmlint: ignore[scripts_runtime_independent] The composed Rust workspace this ships into is an Nx graph the composer writes (nx.json, the nx pin in package.json) and the workflow installs with `just bootstrap` first; the selection contract is that graph, so this asks the consumer's own Nx, never this repository's tooling.
   run('bunx', ['nx', 'graph', `--file=${graphFile}`], 'nx could not write the project graph', 'fix what it reports (just bootstrap installs the workspace)', { NX_DAEMON: 'false' });
   const nodes = readJson('target/release-graph.json')?.graph?.nodes;
   rmSync(graphFile, { force: true });
-  if (!nodes || typeof nodes !== 'object') fail('nx wrote a project graph without graph.nodes', 'rerun `bunx nx graph --file=graph.json` and read what it wrote');
+  if (!isObject(nodes)) fail('nx wrote a project graph without graph.nodes', 'rerun `bunx nx graph --file=graph.json` and read what it wrote');
   const published = new Map();
   for (const [name, node] of Object.entries(nodes)) {
-    const projectRoot = node?.data?.root;
-    if (typeof projectRoot !== 'string') fail(`nx names project ${name} without a root`, 'rerun `bunx nx show project ' + name + '`');
-    if (projectRoot.split('/').some((part) => UNPUBLISHED_PARTS.has(part))) continue;
-    const at = (file) => (projectRoot === '.' || projectRoot === '' ? file : `${projectRoot}/${file}`);
-    const manifests = [];
-    // `publish = false` is published_paths()'s rule too: such a crate ships nothing.
-    const crate = existsSync(join(root, at('Cargo.toml'))) ? readToml(at('Cargo.toml')).package : undefined;
-    if (crate && crate.publish !== false) {
-      manifests.push({ kind: 'cargo', path: at('Cargo.toml') });
+    const declared = node?.data?.root;
+    const inside = typeof declared === 'string' ? relative(root, resolve(root, declared)) : '..';
+    if (inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
+      fail(`nx names project ${name} with root ${JSON.stringify(declared)}, not a directory inside the repository`, `rerun \`bunx nx show project ${name}\` and fix its root`);
     }
-    if (existsSync(join(root, at('package.json')))) {
-      const data = readJson(at('package.json'));
-      if (data.private !== true && typeof data.name === 'string') manifests.push({ kind: 'npm', path: at('package.json') });
-    }
-    if (existsSync(join(root, at('pyproject.toml')))) {
-      const data = readToml(at('pyproject.toml'));
-      if (data.project && data.tool?.uv?.package !== false) manifests.push({ kind: 'python', path: at('pyproject.toml') });
-    }
+    const manifests = publishedManifests(inside === '' ? '.' : inside.split(sep).join('/'));
     if (manifests.length) published.set(name, manifests);
   }
   if (!published.size) {
@@ -146,6 +184,7 @@ function publishedProjects() {
 }
 
 function affectsPublished(published, base, head) {
+  // llmlint: ignore[scripts_runtime_independent] The affected graph is the selection contract, asked of the consumer workspace's own Nx as publishedProjects() above says.
   const answer = run('bunx', ['nx', 'show', 'projects', '--affected', `--base=${base}`, `--head=${head}`, '--json'], `nx could not name the projects affected between ${base} and ${head}`, 'fix what it reports (just bootstrap installs the workspace)', { NX_DAEMON: 'false' });
   let names;
   try {
@@ -153,6 +192,8 @@ function affectsPublished(published, base, head) {
   } catch {
     names = null;
   }
+  // No test provokes this: Nx emits it, and making it misanswer means doubling Nx, the
+  // affected graph the journeys exist to run for real. The guard costs one branch.
   if (!Array.isArray(names) || !names.every((n) => typeof n === 'string')) {
     process.stderr.write(answer);
     fail(`nx's answer for the projects affected between ${base} and ${head} is not a JSON array of names (above)`, `run \`bunx nx show projects --affected --base=${base} --head=${head} --json\` and fix what it prints beside the array`);
@@ -160,29 +201,23 @@ function affectsPublished(published, base, head) {
   return names.some((name) => published.has(name));
 }
 
-// The version a Cargo manifest states itself, or undefined where it inherits one.
-function statedCargoVersion(path) {
-  const data = readToml(path);
-  const version = path === 'Cargo.toml' ? (data.workspace?.package?.version ?? data.package?.version) : data.package?.version;
-  return typeof version === 'string' && VERSION_RE.test(version) ? version : undefined;
-}
-
 // release-plz's own level for the crates — the strongest move it made in the root or any
 // published crate stating its own version — with everything it wrote put back.
 function releasePlzLevel(binary, published) {
   const crates = [...published.values()].flat().filter((m) => m.kind === 'cargo' && m.path !== 'Cargo.toml');
-  const before = new Map(['Cargo.toml', ...crates.map((m) => m.path)].map((path) => [path, statedCargoVersion(path)]));
+  const before = new Map(['Cargo.toml', ...crates.map((m) => m.path)].map((path) => [path, manifestVersion('cargo', path).version]));
   const untracked = () => new Set(git(['ls-files', '--others', '--exclude-standard', '-z'], 'git could not list untracked files', 'rerun inside the checkout').split('\0').filter(Boolean));
   const existing = untracked();
   const done = spawnSync(binary, ['update'], { cwd: root, encoding: 'utf8' });
   if (done.error) fail(`RELEASE_PLZ ('${binary}') is not runnable (${done.error.message})`, 'install the release-plz .github/ci-tool-versions pins, or unset RELEASE_PLZ', 2);
   if (done.status !== 0) {
     process.stderr.write(`${done.stdout}${done.stderr}`);
+    git(['checkout', '--', '.'], 'git could not restore what release-plz wrote', 'restore the checkout (git checkout -- .) and rerun');
     fail('release-plz could not decide the next version (output above)', `fix what it reports (a v${before.get('Cargo.toml')} tag missing from this clone, say)`);
   }
   let level = 'none';
   for (const [path, was] of before) {
-    const now = statedCargoVersion(path);
+    const now = manifestVersion('cargo', path).version;
     if (was && now) level = stronger(level, levelBetween(was, now));
   }
   git(['checkout', '--', '.'], 'git could not restore what release-plz wrote', 'restore the checkout (git checkout -- .) and rerun');
@@ -207,28 +242,20 @@ function setTomlVersion(path, table, version) {
 }
 
 function moveManifests(published, version) {
-  if (!setTomlVersion('Cargo.toml', readToml('Cargo.toml').workspace?.package ? 'workspace.package' : 'package', version)) {
+  if (!setTomlVersion('Cargo.toml', isObject(readToml('Cargo.toml').workspace?.package) ? 'workspace.package' : 'package', version)) {
     fail('the root Cargo.toml has no literal `version = "..."` line to move', 'state the lockstep version there');
   }
   for (const manifests of published.values()) {
     for (const { kind, path } of manifests) {
-      if (kind === 'cargo') {
-        // A crate stating `version.workspace = true` moves with the root.
-        if (path !== 'Cargo.toml') setTomlVersion(path, 'package', version);
-        continue;
-      }
+      if (path === 'Cargo.toml' || manifestVersion(kind, path).inherits) continue;
       if (kind === 'npm') {
         const text = readFileSync(join(root, path), 'utf8');
         const data = JSON.parse(text);
         data.version = version;
         const indent = /^\{\r?\n([ \t]+)/.exec(text)?.[1] ?? '  ';
         writeFileSync(join(root, path), `${JSON.stringify(data, null, indent)}\n`);
-        continue;
-      }
-      const project = readToml(path).project;
-      if (project.dynamic?.includes('version')) continue; // Its build backend reads it from elsewhere.
-      if (!setTomlVersion(path, 'project', version)) {
-        fail(`${path} states no literal [project] version`, 'state one, or list `version` in [project] dynamic');
+      } else if (!setTomlVersion(path, kind === 'cargo' ? 'package' : 'project', version)) {
+        fail(`${path} states its version in no literal \`version = "..."\` line`, 'write it as one, then rerun');
       }
     }
   }
@@ -239,11 +266,9 @@ function moveManifests(published, version) {
   if (existsSync(join(root, 'scripts', 'set-version.sh'))) {
     run('bash', ['scripts/set-version.sh', version], `scripts/set-version.sh could not move the rest of the tree to ${version}`, 'fix what it reports, restore the checkout (git checkout -- .) and rerun');
   }
-  for (const manifests of published.values()) {
-    for (const { kind, path } of manifests) {
-      const stated = kind === 'npm' ? readJson(path).version : kind === 'cargo' ? readToml(path).package.version : readToml(path).project.version;
-      if (typeof stated === 'string' && stated !== version) fail(`${path} still states ${stated} after the move to ${version}`, 'fix the manifest by hand, then rerun');
-    }
+  for (const [path, kind] of [['Cargo.toml', 'cargo'], ...[...published.values()].flat().map((m) => [m.path, m.kind])]) {
+    const stated = manifestVersion(kind, path);
+    if (!stated.inherits && stated.version !== version) fail(`${path} still states ${stated.version} after the move to ${version}`, 'fix the manifest by hand, then rerun');
   }
 }
 
