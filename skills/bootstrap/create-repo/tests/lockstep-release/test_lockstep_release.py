@@ -320,6 +320,32 @@ def test_a_window_with_nothing_release_worthy_proposes_nothing(lockstep, message
     assert lockstep.git("status", "--porcelain", "--untracked-files=no") == ""
 
 
+def test_a_merged_branchs_commits_decide_and_the_merge_commit_does_not(lockstep):
+    lockstep.release_at("1.0.0")
+    lockstep.git("checkout", "-q", "-b", "topic")
+    lockstep.change_on("topic", "npm", "feat(plugin): report durations")
+    lockstep.change("crate", "fix(core): handle an empty input")
+    # A merge commit that reads as conventional and breaking: were it to decide, 2.0.0.
+    lockstep.git(
+        "merge",
+        "-q",
+        "--no-ff",
+        "topic",
+        "-m",
+        "feat(sdk)!: Merge branch 'topic'",
+    )
+    lockstep.git("push", "-q", "origin", "main")
+    assert len(lockstep.git("rev-parse", "HEAD^@").split()) == 2
+    selected = lockstep.select()
+    assert selected.returncode == 0, selected.stderr
+    assert lockstep.proposal() == "1.1.0"
+    assert lockstep.versions() == all_at("1.1.0")
+    section = latest_section(lockstep.changelog())
+    assert "### Added\n\n- *(plugin)* report durations" in section
+    assert "### Fixed\n\n- *(core)* handle an empty input" in section
+    assert "Merge branch" not in section and "breaking" not in section
+
+
 def test_a_package_added_after_the_release_counts_and_moves(lockstep):
     lockstep.land(
         "feat(extra): a second plugin",

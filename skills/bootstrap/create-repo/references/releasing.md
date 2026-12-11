@@ -189,6 +189,8 @@ composed Rust shape (`compose_repo_plan.py --ci-cd`) therefore writes
   project decides: `feat` a minor; `fix`, `perf`, `refactor` and `build` a patch;
   a `!` or `BREAKING CHANGE` footer a major from 1.0 and a minor before it; any
   other type nothing. A commit touching only unpublished projects decides nothing.
+  A merge commit decides nothing and adds no changelog line: the commits it brings
+  in decide in its place, so a merge's own subject never raises the release.
 - **release-plz's decision is one more input, never the answer.** The workflow
   runs `release-plz update`, reads the strongest level it wrote into the root
   `Cargo.toml` or any published crate stating its own version, and discards what

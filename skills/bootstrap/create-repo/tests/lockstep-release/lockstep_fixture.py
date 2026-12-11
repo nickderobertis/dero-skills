@@ -278,6 +278,13 @@ class Lockstep:
         path = self.repo / SOURCES[package]
         self.land(message, {SOURCES[package]: path.read_text() + f"// {message}\n"})
 
+    def change_on(self, branch: str, package: str, message: str) -> None:
+        """A commit confined to one package's source on ``branch``, left unpushed."""
+        self.git("checkout", "-q", branch)
+        path = self.repo / SOURCES[package]
+        self.write({SOURCES[package]: path.read_text() + f"// {message}\n"})
+        self.commit(message)
+
     def release_at(self, version: str) -> None:
         """Every published manifest moved to ``version``, landed and tagged as a release."""
         for path in (
