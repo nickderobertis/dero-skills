@@ -5,7 +5,7 @@ Drives the real PEP 723 script as a subprocess (``uv run --script``). Its
 never stub: ``test_repo_local_llmlint_e2e.py`` runs it for real against a composed
 repository, doubling only the paid model call at the oneharness boundary.
 
-The repo-builder fixtures (``make_repo``/``_buildout_repo``) are shared with the
+The repo-builder fixtures (``make_repo`` and its kin) are shared with the
 in-process unit layer in ``../test_check_repo_baseline.py`` and imported from it
 (``tests/`` is placed on ``sys.path`` by ``../conftest.py``) so the builders stay
 defined in exactly one place.
@@ -23,7 +23,6 @@ from test_check_repo_baseline import (
     FULL_JUSTFILE,
     NO_ORCHESTRATOR_JUSTFILE,
     SCRIPT,
-    _buildout_repo,
     make_repo,
     write_cargo_repo,
     write_package,
