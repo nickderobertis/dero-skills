@@ -4,8 +4,10 @@ The decoy stands in for that other repository's shared install: an ``llmlint`` i
 temporary HOME's ``.local/bin``, first on PATH, which records every call. It is not a
 double of llmlint. Which llmlint runs is what these tests are about, so the real,
 repository-local llmlint always runs. Only the paid model call is doubled, at the edge
-of oneharness: a ``claude`` on PATH answers the claude-code harness that oneharness
-spawns, with a verdict that every rule holds, and records that it was asked.
+of oneharness: ``ONEHARNESS_BIN_CLAUDE_CODE`` names a ``claude`` that answers the
+claude-code harness oneharness spawns, with a verdict that every rule holds, and records
+that it was asked. It is named by path, not found on PATH, because a tool such as Nx
+puts its own directories (and whatever ``claude`` they hold) ahead of the test's.
 """
 
 from __future__ import annotations
@@ -131,9 +133,10 @@ def isolated_host(tmp_path: Path) -> IsolatedHost:
     env = {k: v for k, v in os.environ.items() if not k.startswith(_AMBIENT_PREFIXES)}
     env.update(
         HOME=str(home),
-        PATH=os.pathsep.join([str(home_bin), str(judge_dir), os.environ["PATH"]]),
+        PATH=os.pathsep.join([str(home_bin), os.environ["PATH"]]),
         UV_CACHE_DIR=cache,
         JUDGE_CALLS=str(tmp_path / "judge-calls.log"),
+        ONEHARNESS_BIN_CLAUDE_CODE=str(judge),
         # The doubled judge answers claude-code; a codex the host has authenticated
         # must not be the harness that runs.
         ONEHARNESS_HARNESSES="claude-code",
