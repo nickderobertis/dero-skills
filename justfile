@@ -133,13 +133,10 @@ external *args:
 session-setup:
     ./scripts/session-setup.sh
 
-# This repository's own llmlint, at the release .github/ci-tool-versions pins, in the
-# gitignored .tools/llmlint/ (the contract in
-# skills/bootstrap/create-repo/references/llmlint.md). The llmlint recipes run it by
-# this path and the `llmlint-tier` targets by the same relative one, never the first
-# `llmlint` on PATH, so another repository's install cannot change what judges this
-# one. LLMLINT_ONEHARNESS_BIN keeps it on the `oneharness` it was installed with, which
-# llmlint would otherwise trade for any `oneharness` found on PATH.
+# The repository-local llmlint (see skills/bootstrap/create-repo/references/llmlint.md);
+# the `llmlint-tier` targets run the same relative path. LLMLINT_ONEHARNESS_BIN keeps
+# it on the `oneharness` it was installed with, which llmlint would otherwise trade
+# for any `oneharness` found on PATH.
 llmlint := justfile_directory() / ".tools/llmlint/bin/llmlint"
 export LLMLINT_ONEHARNESS_BIN := justfile_directory() / ".tools/llmlint/bin/oneharness"
 

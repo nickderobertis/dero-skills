@@ -234,6 +234,27 @@ def test_the_composed_justfile_runs_the_repository_local_llmlint(composed, contr
     assert recipe_lines(justfile, "setup-llmlint") == ["./scripts/setup-llmlint.sh"]
 
 
+def test_the_composed_lint_llm_diff_refuses_a_base_that_is_not_a_plain_ref(composed):
+    import subprocess
+
+    def dry_run(base: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["just", "--dry-run", "lint-llm-diff", base],
+            cwd=composed,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    ok = dry_run("v1.2.3")
+    assert ok.returncode == 0, ok.stderr
+    assert '--diff-base "v1.2.3"' in ok.stderr, ok.stderr
+    for hostile in ('main";id;"', "main;id", "$(id)"):
+        refused = dry_run(hostile)
+        assert refused.returncode != 0, hostile
+        assert "--diff-base must be a plain git ref or SHA" in refused.stderr
+
+
 def test_the_settings_run_the_installer_and_grant_no_bare_llmlint():
     import json
 

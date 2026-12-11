@@ -163,9 +163,7 @@ clone, run one command, and trust.
    back to one on PATH), and run `setup_github_governance.py --verify` to confirm the
    repo-side branch protection the filesystem can't see. The repo is not done until
    `just upgrade`, the checker with `--buildout`, and the governance `--verify` all
-   pass — fix failures, don't narrate them. On a retrofit or refresh, follow the
-   checker's llmlint fixes as written and re-run it until it reports OK that
-   llmlint is the repository's own.
+   pass — fix failures, don't narrate them.
 
 ## Verification (run before handing off)
 

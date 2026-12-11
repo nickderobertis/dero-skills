@@ -18,6 +18,7 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -129,12 +130,14 @@ def pinned_release(repo: Path) -> str:
     return re.search(r"^llmlint-cli=(\S+)$", pins, re.MULTILINE).group(1)
 
 
+@dataclass(frozen=True)
 class Installed:
-    def __init__(self, repo: Path, host: IsolatedHost, setup, env_file: Path):
-        self.repo = repo
-        self.host = host
-        self.setup = setup
-        self.env_file = env_file
+    """A composed repository after its real installer ran on an isolated host."""
+
+    repo: Path
+    host: IsolatedHost
+    setup: subprocess.CompletedProcess[str]
+    env_file: Path
 
 
 # llmlint: ignore-block[expensive_tests_stay_behind_their_own_edge, shell_test_tiers_stay_split] the installer's real `uv tool install` at the pinned release is what these journeys prove, so no recording can stand in; the merge path's `check` must prove the composed layout, and this project depends only on the skill it drives, which the installer, templates and consumers all sit in. uv's package cache stays the host's, so a warm run only revalidates the index.
@@ -191,9 +194,6 @@ def test_the_installer_reads_its_pin_outside_git_and_replaces_another_release(
     assert version.stdout.strip() == f"llmlint {pin}"
     host.assert_decoy_untouched()
     assert host.home_llmlint_installs() == []
-
-
-# llmlint: ignore-end[expensive_tests_stay_behind_their_own_edge, shell_test_tiers_stay_split]
 
 
 @pytest.fixture(scope="module")
@@ -319,3 +319,6 @@ def test_every_consumer_refuses_a_missing_install_then_the_installer_restores_it
     assert done.returncode == 0, done.stdout + done.stderr
     host.assert_decoy_untouched()
     assert host.home_llmlint_installs() == []
+
+
+# llmlint: ignore-end[expensive_tests_stay_behind_their_own_edge, shell_test_tiers_stay_split]
