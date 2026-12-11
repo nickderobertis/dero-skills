@@ -22,8 +22,11 @@ tiers (see the header in `llmlint.yml`):
   `default` agent — no domain-specific prompt is needed.
 
 It runs through the [`oneharness`](https://github.com/nickderobertis/oneharness)
-driver. `scripts/setup-llmlint.sh` is the source of truth for the installed
-`llmlint-cli` floor and its compatible `oneharness-cli` dependency.
+driver. The `llmlint-cli=` line of `.github/ci-tool-versions` pins the one release
+installed locally and in CI. `scripts/setup-llmlint.sh` installs it, with the
+`oneharness-cli` it resolves with, into the gitignored `.tools/llmlint/`. The
+recipes and `llmlint-tier` targets run that binary by path, with its bundled
+`oneharness`.
 
 **Harness split — one fallback config, no env flip.** `oneharness.toml` is in
 **fallback mode** (`run_mode = "fallback"`, `harnesses = ["codex", "claude-code"]`,
@@ -44,10 +47,10 @@ wrongly hit both).
 Inside a Claude Code session the `SessionStart` hook runs
 `scripts/session-setup.sh`, which provisions `just` and hands off to
 `scripts/setup-llmlint.sh` (also called directly by `just bootstrap` and CI, where
-`just` exists). `setup-llmlint.sh` installs llmlint (via `uv tool install
-llmlint-cli` — one PyPI resolution that also fetches `oneharness-cli`, no Rust
-toolchain or github.com reachability needed) and
-persists only `PATH` — **no `ONEHARNESS_HARNESSES`/`ONEHARNESS_MODEL` override**,
+`just` exists). `setup-llmlint.sh` installs llmlint into `.tools/llmlint/` (via
+`uv tool install llmlint-cli` with repository-local tool directories — one PyPI
+resolution that also fetches `oneharness-cli`, no Rust toolchain or github.com
+reachability needed) and persists only that directory on the session's `PATH` — **no `ONEHARNESS_HARNESSES`/`ONEHARNESS_MODEL` override**,
 since the fallback already selects claude-code here and an override would only
 clobber it. `IS_SANDBOX` is injected into just the claude-code harness via
 `oneharness.toml` so it runs under root without `--dangerously-skip-permissions`
@@ -60,8 +63,8 @@ a harness token (in Claude Code the inherited session token; elsewhere
 `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_API_KEY`, or — for the codex default —
 `OPENAI_API_KEY`). The **deterministic `validate` tier** (`just lint-llm-validate`)
 IS a hard step of `just check`, as the `llmlint-tier` project's `validate` target
-— model-free and token-free, so `bootstrap` installs the `llmlint` binary (via `uv
-tool`) and the gate runs it. Caveat: loading
+— model-free and token-free, so `bootstrap` installs the `llmlint` binary (into
+`.tools/llmlint/`) and the gate runs it. Caveat: loading
 `llmlint.yml` resolves the hosted `config_lint@1` plugin, so a cold-cache run with
 no `raw.githubusercontent` reachability fails (CI and warm caches are fine). Run
 the model tier on demand with `just lint-llm`;
@@ -71,7 +74,7 @@ Claude Code sessions). Since the repo now runs all JS through bun (`bun install`
 
 **Blocking CI check.** The `llmlint` job in `.github/workflows/ci.yml` runs two
 steps on every PR. First — cheaply, with no model call or credential — `just
-lint-llm-validate --diff-base origin/main` (`llmlint validate`; version floor owned by `scripts/setup-llmlint.sh`): the
+lint-llm-validate --diff-base origin/main` (`llmlint validate`, at the `.github/ci-tool-versions` pin): the
 deterministic gate that the config parses, every `llmlint: ignore` directive names
 a real rule, and any edited versioned fragment bumped its `version:`. It fails
 fast (cents, not dollars) on a config/suppression/version-bump slip before the

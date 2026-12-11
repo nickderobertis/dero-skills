@@ -208,7 +208,9 @@ recipe for an existing repository.
   model-based `lint-llm-diff` step, so a config/suppression/version-bump slip fails
   fast without spending a harness call.
 - [ ] **Install automated.** An idempotent `setup-llmlint.sh` exists (toolchain
-  install; `scripts/setup-llmlint.sh` by default) and `just setup-llmlint` runs
+  install; `scripts/setup-llmlint.sh` by default), installing the pinned
+  `llmlint-cli` into the gitignored, repository-local `.tools/llmlint/` per the
+  contract above, and `just setup-llmlint` runs
   it. The Claude Code `SessionStart` hook in `.claude/settings.json` invokes it —
   directly, or (the recommended layout) via `scripts/session-setup.sh`, which
   provisions `just` first, then hands off to `setup-llmlint.sh`. The hook is what
