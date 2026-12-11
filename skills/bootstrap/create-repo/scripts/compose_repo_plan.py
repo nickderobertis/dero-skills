@@ -1487,10 +1487,20 @@ def wire_test_cache(repo: Path, shape: CiCdShape) -> list[str]:
         for pinned in (TOOL_PINS_FILE, RUST_TOOLCHAIN_FILE):
             if f"{{workspaceRoot}}/{pinned}" not in inputs:
                 inputs.append(f"{{workspaceRoot}}/{pinned}")
+    # A live or uncovered Rust suite keeps its definition whole: its own targets say how
+    # it runs, and this rewrite would cache it and change what its test target reads.
+    unreported: set[Path] = set()
+    if shape.language == "rust":
+        coverage = rust_coverage_projects(repo)
+        unreported = {
+            path
+            for directory, path in coverage.projects.items()
+            if directory not in coverage.reporting
+        }
     for project_path in sorted(repo.rglob("project.json")):
         # The shape's own report-job project stays exactly as the shape writes it: it
         # runs no test, and a rewrite would make composing again refuse the file.
-        if project_path == repo / REPORT_JOB_PROJECT:
+        if project_path == repo / REPORT_JOB_PROJECT or project_path in unreported:
             continue
         if any(
             part in {"node_modules", ".git", ".nx"}

@@ -877,8 +877,14 @@ def _crate(directory: str, package: str, tags: list[str], test: dict) -> dict[st
     }
 
 
-LIVE_TEST = {"command": "cargo test --locked -p demo-live -- --ignored", "cache": False}
-UNCOVERED_TEST = {"command": "cargo nextest run --locked -p demo-quiet"}
+# Neither declares `cache: false`, and the uncovered one's own inputs and outputs are ones
+# the shared test cache's rewrite would replace and filter, so any rewrite shows.
+LIVE_TEST = {"command": "cargo test --locked -p demo-live -- --ignored"}
+UNCOVERED_TEST = {
+    "command": "cargo nextest run --locked -p demo-quiet",
+    "inputs": ["default"],
+    "outputs": ["{workspaceRoot}/target/quiet"],
+}
 
 
 def tiered_files() -> dict[str, str]:
@@ -895,21 +901,13 @@ def tiered_files() -> dict[str, str]:
 
 
 def test_only_report_producing_projects_become_units_the_merge_depends_on(tmp_path):
-    repo = compose(tmp_path / "repo", "rust", "linux", files=tiered_files())
+    files = tiered_files()
+    repo = compose(tmp_path / "repo", "rust", "linux", files=files)
     lib = json.loads((repo / "crates/lib/project.json").read_text())["targets"]
     assert lib["test"]["command"].startswith("bash scripts/coverage-unit.sh demo-lib")
-    for directory, declared in (("live", LIVE_TEST), ("quiet", UNCOVERED_TEST)):
-        targets = json.loads((repo / f"crates/{directory}/project.json").read_text())[
-            "targets"
-        ]
-        assert set(targets) == {"test"}, f"{directory} gained {sorted(targets)}"
-        test = targets["test"]
-        assert test["command"] == declared["command"]
-        assert test.get("cache") == declared.get("cache")
-        assert "outputs" not in test or not any(
-            "coverage-units" in output for output in test["outputs"]
-        )
-        assert "coverageTools" not in test.get("inputs", [])
+    for directory in ("live", "quiet"):
+        relative = f"crates/{directory}/project.json"
+        assert json.loads((repo / relative).read_text()) == json.loads(files[relative])
     root = json.loads((repo / "project.json").read_text())
     merge = root["targets"]["coverage"]
     assert merge["command"].endswith("--unit demo-lib")

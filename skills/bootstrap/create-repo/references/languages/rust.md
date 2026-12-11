@@ -185,7 +185,8 @@ the same projects and meet at the crate directory.
     - `tier:live` — the credential-gated live suite of "Splitting the suite"
       above, run by its own workflow; `tier:uncovered` — a suite that produces no
       report, such as one holding only `#[ignore]`d tests. The composer leaves
-      either project's targets as they are and keeps it out of the merge, which
+      either project's definition whole — no coverage unit and no shared test-cache
+      rewrite — and keeps it out of the merge, which
       would otherwise refuse the report it never writes.
     - The composer refuses a project it cannot place — two `tier:` tags, an
       unknown one, no tag over a `test` command selecting ignored tests
