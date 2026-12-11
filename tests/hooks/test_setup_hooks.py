@@ -279,4 +279,6 @@ def test_setup_llmlint_reads_its_pin_outside_git_and_replaces_another_release(
     version = run(repo, str(llmlint), "--version", env=host.env)
     assert version.stdout.strip() == f"llmlint {pinned_release()}"
     host.assert_untouched()
+
+
 # llmlint: ignore-end[shell_test_tiers_stay_split]
