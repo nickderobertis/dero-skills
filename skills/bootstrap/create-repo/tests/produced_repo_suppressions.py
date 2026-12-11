@@ -107,13 +107,6 @@ ALLOWED: tuple[AllowedSuppression, ...] = (
         ),
         path_glob="scripts/setup-llmlint.sh",
     ),
-    # assets/setup-llmlint.sh.template, at the `llmlint` version floor: bumping the
-    # pin changes no control flow, so it has no e2e of its own.
-    AllowedSuppression(
-        tool="llmlint",
-        rules=frozenset({"changed_behavior_has_e2e"}),
-        path_glob="scripts/setup-llmlint.sh",
-    ),
     # assets/budgets.yaml.template, on each of the eight CI/CD budgets: a 30-minute
     # line per CI check and CD job beside the 90-minute release cycle, job counts
     # and GitHub reads are the units the brief fixes, which that rule would fold

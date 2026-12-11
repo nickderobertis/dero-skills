@@ -68,8 +68,8 @@ ensure_toolchain() {
 # No-op outside a session.
 persist_session_env() {
   [ -n "${CLAUDE_ENV_FILE:-}" ] || return 0
-  # shellcheck disable=SC2016 # `$PATH` stays literal: the session expands it when it sources the file.
-  printf 'export PATH=%q:"$PATH"\n' "$BIN_DIR" >> "$CLAUDE_ENV_FILE"
+  # `$PATH` is written literally: the session expands it when it sources the file.
+  printf 'export PATH=%q:"%s"\n' "$BIN_DIR" "\$PATH" >> "$CLAUDE_ENV_FILE"
 }
 
 ensure_toolchain
