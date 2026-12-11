@@ -9,7 +9,7 @@ import re
 import shutil
 
 import pytest
-from ci_cd_shape import ASSETS, SKILL_DIR, compose, jobs, workflow
+from ci_cd_shape import ASSETS, SKILL_DIR, compose, jobs, run, workflow
 from lockstep_fixture import BRANCH, WORKSPACE, Lockstep, all_at
 
 pytestmark = pytest.mark.skipif(
@@ -244,6 +244,18 @@ def test_a_failing_release_plz_is_refused_with_its_writes_restored(lockstep):
     assert "failed to reach crates.io" in selected.stderr
     assert "release-plz could not decide the next version" in selected.stderr
     assert lockstep.git("status", "--porcelain", "--untracked-files=no") == ""
+    assert not (lockstep.repo / "crates/core/CHANGELOG.md").exists()
+
+
+def test_release_plz_moving_a_version_back_is_refused(lockstep):
+    lockstep.change("crate", "fix(core): handle an empty input")
+    selected = lockstep.select(
+        RELEASE_PLZ=lockstep.release_plz, RELEASE_PLZ_DOUBLE_TO="0.0.9"
+    )
+    assert selected.returncode == 1
+    assert "release-plz moved Cargo.toml back from 0.1.0 to 0.0.9" in selected.stderr
+    assert lockstep.versions() == all_at("0.1.0")
+    assert not (lockstep.repo / "crates/core/CHANGELOG.md").exists()
 
 
 def test_a_release_plz_that_cannot_run_is_an_invalid_invocation(lockstep):
@@ -389,19 +401,24 @@ def test_a_changelog_without_releases_gets_the_first_section(lockstep, changelog
     assert "- *(plugin)* close the reporter" in text
 
 
-def test_the_repositorys_set_version_hook_moves_the_rest(lockstep):
+def test_the_repositorys_set_version_hook_moves_the_rest_into_the_proposal(lockstep):
     lockstep.land(
         "build: pin the version file",
         {
-            "scripts/set-version.sh": 'printf "%s\\n" "$1" > VERSION\n',
+            "scripts/set-version.sh": (
+                'printf "%s\\n" "$1" > VERSION\nprintf "%s\\n" "$1" > RELEASED\n'
+            ),
             "VERSION": "0.1.0\n",
         },
     )
     lockstep.change("npm", "fix(plugin): close the reporter")
-    selected = lockstep.select()
-    assert selected.returncode == 0, selected.stderr
+    proposed = lockstep.release_job()
+    assert proposed.returncode == 0, proposed.stderr
     assert lockstep.proposal() == "0.1.1"
-    assert (lockstep.repo / "VERSION").read_text() == "0.1.1\n"
+    # A file it moved and a file it created both ship in the release commit.
+    for path in ("VERSION", "RELEASED"):
+        shown = run(["git", "show", f"{BRANCH}:{path}"], cwd=lockstep.origin)
+        assert shown.stdout == "0.1.1\n", (path, shown.stderr)
 
 
 @pytest.mark.parametrize(

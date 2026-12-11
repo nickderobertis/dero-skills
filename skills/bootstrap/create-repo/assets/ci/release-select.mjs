@@ -7,8 +7,9 @@
 // Usage: bun scripts/release-select.mjs
 //   RELEASE_PLZ  optional release-plz binary whose `update` decision joins the others.
 //
-// Records `X.Y.Z` or `none` in target/release-proposal and the new CHANGELOG.md
-// section in target/release-notes.md. One line on success. Exit codes: 0 every
+// Records `X.Y.Z` or `none` in target/release-proposal, the new CHANGELOG.md
+// section in target/release-notes.md, and the files scripts/set-version.sh created in
+// target/release-created. One line on success. Exit codes: 0 every
 // manifest is at the proposed version, or nothing proposed one; 1 a step failed;
 // 2 invalid invocation.
 import { spawnSync } from 'node:child_process';
@@ -201,27 +202,37 @@ function affectsPublished(published, base, head) {
   return names.some((name) => published.has(name));
 }
 
+const untracked = () => new Set(git(['ls-files', '--others', '--exclude-standard', '-z'], 'git could not list untracked files', 'rerun inside the checkout').split('\0').filter(Boolean));
+
 // release-plz's own level for the crates — the strongest move it made in the root or any
 // published crate stating its own version — with everything it wrote put back.
 function releasePlzLevel(binary, published) {
   const crates = [...published.values()].flat().filter((m) => m.kind === 'cargo' && m.path !== 'Cargo.toml');
   const before = new Map(['Cargo.toml', ...crates.map((m) => m.path)].map((path) => [path, manifestVersion('cargo', path).version]));
-  const untracked = () => new Set(git(['ls-files', '--others', '--exclude-standard', '-z'], 'git could not list untracked files', 'rerun inside the checkout').split('\0').filter(Boolean));
   const existing = untracked();
+  const restore = () => {
+    git(['checkout', '--', '.'], 'git could not restore what release-plz wrote', 'restore the checkout (git checkout -- .) and rerun');
+    for (const path of untracked()) if (!existing.has(path)) rmSync(join(root, path), { force: true });
+  };
   const done = spawnSync(binary, ['update'], { cwd: root, encoding: 'utf8' });
   if (done.error) fail(`RELEASE_PLZ ('${binary}') is not runnable (${done.error.message})`, 'install the release-plz .github/ci-tool-versions pins, or unset RELEASE_PLZ', 2);
   if (done.status !== 0) {
     process.stderr.write(`${done.stdout}${done.stderr}`);
-    git(['checkout', '--', '.'], 'git could not restore what release-plz wrote', 'restore the checkout (git checkout -- .) and rerun');
+    restore();
     fail('release-plz could not decide the next version (output above)', `fix what it reports (a v${before.get('Cargo.toml')} tag missing from this clone, say)`);
   }
+  const moved = [...before].map(([path, was]) => [path, was, manifestVersion('cargo', path).version]);
+  restore();
   let level = 'none';
-  for (const [path, was] of before) {
-    const now = manifestVersion('cargo', path).version;
-    if (was && now) level = stronger(level, levelBetween(was, now));
+  for (const [path, was, now] of moved) {
+    if (!was || !now) continue;
+    const [a, b] = [was, now].map((v) => VERSION_RE.exec(v).slice(1).map(Number));
+    const index = a.findIndex((part, at) => part !== b[at]);
+    if (index !== -1 && b[index] < a[index]) {
+      fail(`release-plz moved ${path} back from ${was} to ${now}`, `check the v${before.get('Cargo.toml')} tag and release-plz's configuration, then rerun`);
+    }
+    level = stronger(level, levelBetween(was, now));
   }
-  git(['checkout', '--', '.'], 'git could not restore what release-plz wrote', 'restore the checkout (git checkout -- .) and rerun');
-  for (const path of untracked()) if (!existing.has(path)) rmSync(join(root, path), { force: true });
   return level;
 }
 
@@ -263,13 +274,18 @@ function moveManifests(published, version) {
     run('cargo', ['update', '--workspace', '--offline', '--quiet'], 'cargo could not move Cargo.lock to the new version', 'run `cargo update --workspace` and fix what it reports');
   }
   // The repository's own hook for what no manifest says: lockfiles, cross-package pins.
+  // What it creates is recorded for release-propose.sh, which commits tracked files alone.
+  const created = [];
   if (existsSync(join(root, 'scripts', 'set-version.sh'))) {
+    const existing = untracked();
     run('bash', ['scripts/set-version.sh', version], `scripts/set-version.sh could not move the rest of the tree to ${version}`, 'fix what it reports, restore the checkout (git checkout -- .) and rerun');
+    for (const path of untracked()) if (!existing.has(path)) created.push(path);
   }
   for (const [path, kind] of [['Cargo.toml', 'cargo'], ...[...published.values()].flat().map((m) => [m.path, m.kind])]) {
     const stated = manifestVersion(kind, path);
     if (!stated.inherits && stated.version !== version) fail(`${path} still states ${stated.version} after the move to ${version}`, 'fix the manifest by hand, then rerun');
   }
+  return created;
 }
 
 function writeChangelog(tag, version, commits) {
@@ -290,10 +306,11 @@ function writeChangelog(tag, version, commits) {
   return section;
 }
 
-function record(proposal, notes = '') {
+function record(proposal, notes = '', created = []) {
   mkdirSync(join(root, 'target'), { recursive: true });
   writeFileSync(join(root, 'target', 'release-proposal'), `${proposal}\n`);
   writeFileSync(join(root, 'target', 'release-notes.md'), notes);
+  writeFileSync(join(root, 'target', 'release-created'), created.map((path) => `${path}\n`).join(''));
 }
 
 if (process.argv.length > 2) fail(`it takes no arguments and received ${process.argv.length - 2}`, 'run it bare', 2);
@@ -334,7 +351,7 @@ if (level === 'none') {
   process.exit(0);
 }
 const next = bump(before, level);
-moveManifests(published, next);
+const created = moveManifests(published, next);
 const notes = writeChangelog(tag, next, selected);
-record(next, notes);
+record(next, notes, created);
 console.log(`release-select: every published manifest moved from ${before} to ${next} (${level}; release-plz alone: ${plzLevel})`);

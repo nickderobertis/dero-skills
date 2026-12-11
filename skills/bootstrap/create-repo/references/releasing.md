@@ -199,7 +199,7 @@ composed Rust shape (`compose_repo_plan.py --ci-cd`) therefore writes
   the root `Cargo.toml` (crates inheriting `version.workspace` follow), every
   published crate, `package.json` and `pyproject.toml`, refreshes `Cargo.lock`,
   runs the repository's own `scripts/set-version.sh <version>` when it has one
-  (other lockfiles, cross-package pins), and writes one root `CHANGELOG.md`
+  (other lockfiles, cross-package pins; a file it creates is committed too), and writes one root `CHANGELOG.md`
   section from the commits that decided it.
 - **One release PR, updated as the window grows.** `release-propose.sh` commits
   the tree as `chore(release): X.Y.Z` on `release-plz-lockstep`, force-pushes it,

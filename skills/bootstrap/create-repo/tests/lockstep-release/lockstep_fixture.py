@@ -122,7 +122,12 @@ case "$verb" in
     jq --argjson n "$number" --arg title "$(flag --title "$@")" --arg body "$body" \
       'map(if .number == $n then .title = $title | .body = $body else . end)' \
       "$state" >"$state.new" && mv "$state.new" "$state" ;;
-  close) jq --argjson n "$1" 'map(if .number == $n then .state = "closed" else . end)' \
+  close) number="$1"; shift
+    # gh deletes the pull request's branch through the API; the double does it with git.
+    if printf '%s\n' "$@" | grep -qx -- --delete-branch; then
+      git push -q origin --delete "$(jq -r --argjson n "$number" '.[] | select(.number == $n) | .head' "$state")"
+    fi
+    jq --argjson n "$number" 'map(if .number == $n then .state = "closed" else . end)' \
       "$state" >"$state.new" && mv "$state.new" "$state" ;;
   *) echo "gh double: unexpected pr $verb" >&2; exit 64 ;;
 esac

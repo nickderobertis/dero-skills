@@ -48,12 +48,16 @@ fi
   fail "target/release-proposal holds '$proposal', not X.Y.Z or none" "run bun scripts/release-select.mjs again" 2
 version="$proposal"
 notes=target/release-notes.md
-[ -n "$(tr -d '[:space:]' <"$notes" 2>/dev/null)" ] ||
+{ IFS= read -r heading <"$notes"; } 2>/dev/null || heading=""
+[[ "$heading" == "## [$version] - "* ]] ||
   fail "$notes has no changelog section for $version to describe the pull request with" "run bun scripts/release-select.mjs again, which writes it"
 
 title="chore(release): $version"
 git_as_bot() { git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" "$@"; }
-output="$({ git checkout --quiet -B "$branch" && git add --update && git add -- CHANGELOG.md &&
+# Tracked files, the changelog, and what scripts/set-version.sh created (target/release-created).
+created=()
+[ ! -f target/release-created ] || mapfile -t created <target/release-created
+output="$({ git checkout --quiet -B "$branch" && git add --update && git add -- CHANGELOG.md "${created[@]}" &&
   git_as_bot commit --quiet -m "$title" &&
   git push --quiet --force origin "HEAD:refs/heads/$branch"; } 2>&1)" || {
   printf '%s\n' "$output" >&2

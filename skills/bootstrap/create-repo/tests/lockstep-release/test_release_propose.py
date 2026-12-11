@@ -75,6 +75,8 @@ def test_a_proposal_nothing_supports_any_more_is_closed(lockstep):
     assert lockstep.proposal() == "none"
     assert "closed the stale release pull request #1" in proposed.stdout
     assert [p.state for p in lockstep.pulls()] == ["closed"]
+    # Its branch goes with it.
+    assert run(["git", "rev-parse", "--verify", BRANCH], cwd=lockstep.origin).returncode
 
 
 def test_nothing_to_propose_and_nothing_open_changes_nothing(lockstep):
@@ -158,9 +160,15 @@ def test_a_push_the_origin_refuses_is_reported(lockstep):
         (None, None, 2, "target/release-proposal is missing"),
         ("1.2\n", "## [1.2]\n", 2, "holds '1.2', not X.Y.Z or none"),
         ("0.1.1\n", " \n\n", 1, "has no changelog section for 0.1.1"),
+        (
+            "0.1.1\n",
+            "## [0.1.0] - 2026-01-01\n",
+            1,
+            "has no changelog section for 0.1.1",
+        ),
         ("0.1.1\n", None, 1, "has no changelog section for 0.1.1"),
     ],
-    ids=["no-proposal", "bad-version", "blank-notes", "no-notes"],
+    ids=["no-proposal", "bad-version", "blank-notes", "stale-notes", "no-notes"],
 )
 def test_a_proposal_the_selector_did_not_write_is_refused(
     lockstep, proposal, notes, status, problem
