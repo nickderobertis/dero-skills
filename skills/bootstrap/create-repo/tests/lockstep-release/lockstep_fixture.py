@@ -135,8 +135,9 @@ case "$verb" in
 esac
 """
 
-# release-plz's `update`, as release-plz 0.3.167 behaves on a workspace read from git tags:
-# it moves the version of each crate it releases where that crate states it —
+# llmlint: ignore-block[contracts_have_one_source_or_a_drift_gate] No check can run the real release-plz against this double: its `update` reads each crate's last release from crates.io, where a scratch workspace's crates never are, so no offline or external journey reaches the writes this restates. What the selector relies on is narrower than the double: the versions it reads back from the manifests, which it refuses when they move back, with everything release-plz wrote discarded either way.
+# release-plz's `update`, writing what release-plz 0.3.167 writes once it has decided: it
+# moves the version of each crate it releases where that crate states it —
 # [workspace.package] for an inheriting crate, the crate's own [package] otherwise — and
 # writes the crate's own CHANGELOG.md. RELEASE_PLZ_DOUBLE_TO names the version it proposes
 # for the inheriting crates, RELEASE_PLZ_DOUBLE_CLI_TO the one for demo-cli; with
@@ -153,6 +154,7 @@ move() { # <manifest> <version> <changelog>
   move crates/cli/Cargo.toml "$RELEASE_PLZ_DOUBLE_CLI_TO" crates/cli/CHANGELOG.md
 [ -z "${RELEASE_PLZ_DOUBLE_FAIL:-}" ] || { echo "error: failed to reach crates.io" >&2; exit 1; }
 """
+# llmlint: ignore-end[contracts_have_one_source_or_a_drift_gate]
 # llmlint: ignore-end[e2e_not_mocked]
 
 
