@@ -13,7 +13,7 @@
 // manifest is at the proposed version, or nothing proposed one; 1 a step failed;
 // 2 invalid invocation.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -36,6 +36,7 @@ function fail(problem, next, status = 1) {
 }
 
 const root = fileURLToPath(new URL('..', import.meta.url));
+const realRoot = realpathSync(root);
 
 function run(command, args, problem, next, env = {}) {
   const done = spawnSync(command, args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...env } });
@@ -177,7 +178,9 @@ function publishedProjects() {
   for (const [name, node] of Object.entries(nodes)) {
     const declared = node?.data?.root;
     const inside = typeof declared === 'string' ? relative(root, resolve(root, declared)) : '..';
-    if (inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
+    // Through symlinks too: a manifest it rewrites must be the checkout's own.
+    const real = inside.startsWith('..') || !existsSync(join(root, inside)) ? '..' : relative(realRoot, realpathSync(join(root, inside)));
+    if ([inside, real].some((path) => path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path))) {
       fail(`nx names project ${name} with root ${JSON.stringify(declared)}, not a directory inside the repository`, `rerun \`bunx nx show project ${name}\` and fix its root`);
     }
     const manifests = publishedManifests(inside === '' ? '.' : inside.split(sep).join('/'));

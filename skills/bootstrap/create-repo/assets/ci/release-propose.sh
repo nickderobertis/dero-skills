@@ -60,8 +60,11 @@ if [ -f target/release-created ]; then
   mapfile -t created <target/release-created ||
     fail "cannot read target/release-created" "run bun scripts/release-select.mjs again, which writes it"
 fi
+checkout="$(pwd -P)"
 for path in "${created[@]}"; do
-  [[ -n "$path" && "$path" != /* && "/$path/" != */../* && -f "$path" && ! -L "$path" ]] ||
+  # realpath resolves every symlinked parent, so the file it names is the checkout's own.
+  real="$(realpath -e -- "$path" 2>/dev/null)" || real=""
+  [[ -n "$path" && "$path" != /* && "$real" == "$checkout"/* && -f "$path" && ! -L "$path" ]] ||
     fail "target/release-created names '$path', not a file inside the repository" "run bun scripts/release-select.mjs again, which writes it"
 done
 # --literal-pathspecs: a created file's name is a path, never a pattern.
