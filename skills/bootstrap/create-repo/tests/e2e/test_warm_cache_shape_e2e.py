@@ -285,6 +285,13 @@ def tool_problems(repo: Path, flows: dict[str, dict], rust: bool) -> list[str]:
                         problems.append(f"{where} overrides rust-toolchain.toml")
                 run_text = str(step.get("run", ""))
                 if "setup-llmlint.sh" in run_text:
+                    # The installer reads its llmlint-cli pin from PINS itself, so the
+                    # step passes none; the pin has to be there for it to read.
+                    if "llmlint-cli" not in pins:
+                        problems.append(
+                            f"{where} reads llmlint-cli, which {PINS} does not pin"
+                        )
+                elif "llmlint-cli" in run_text:
                     pinned(step, text, "llmlint-cli", where)
                 if "npm i " in run_text or "npm install" in run_text:
                     for package in re.findall(r'"([^" ]+@\$[A-Z_]+)"', run_text):
@@ -640,10 +647,14 @@ MUTATIONS = {
     "llmlint-unpinned": (
         edit(
             CI,
-            "          LLMLINT_CLI_VERSION: ${{ steps.pins.outputs.llmlint-cli }}\n",
-            "          LLMLINT_CLI_VERSION: ''\n",
+            "        run: ./scripts/setup-llmlint.sh\n",
+            "        run: uv tool install llmlint-cli\n",
         ),
         "installs llmlint-cli at no pinned version",
+    ),
+    "llmlint-pin-gone": (
+        edit(PINS, "llmlint-cli=0.4.14\n", ""),
+        "reads llmlint-cli, which .github/ci-tool-versions does not pin",
     ),
     "pin-inexact": (
         edit(PINS, "just=1.59.0", "just=1"),

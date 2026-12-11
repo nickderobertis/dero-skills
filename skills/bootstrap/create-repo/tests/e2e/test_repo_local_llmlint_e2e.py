@@ -161,7 +161,17 @@ def test_the_installer_installs_the_pin_into_the_repository_only(installed):
     # environment in uv's user tool directory.
     assert host.home_llmlint_installs() == []
     # The repository's own, at exactly the pinned release, in its gitignored directory.
-    tools = run(repo, host, "uv", "tool", "list", UV_TOOL_DIR=str(repo / UV_TOOL_DIR))
+    # --color never: Nx forces colour on, which would wrap the line in escapes.
+    tools = run(
+        repo,
+        host,
+        "uv",
+        "--color",
+        "never",
+        "tool",
+        "list",
+        UV_TOOL_DIR=str(repo / UV_TOOL_DIR),
+    )
     assert tools.returncode == 0, tools.stderr
     assert tools.stdout.splitlines()[0] == f"llmlint-cli v{pin}"
     version = run(repo, host, str(repo / LLMLINT_BIN), "--version")
