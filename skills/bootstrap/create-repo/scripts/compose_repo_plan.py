@@ -424,7 +424,8 @@ def render_plan(
         "- [ ] llmlint (buildout) passes once: run "
         "`check_repo_baseline.py /path/to/repo --buildout` (composes and runs the "
         "buildout tier for the recorded stack, then cleans up), or by hand via "
-        "`--llmlint-buildout-config` + `llmlint -c ...`, then delete — do not commit."
+        "`--llmlint-buildout-config` + `.tools/llmlint/bin/llmlint -c ...`, then "
+        "delete — do not commit."
     )
     out.append(
         "- [ ] Repo governance matches: "

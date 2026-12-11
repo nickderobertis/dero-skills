@@ -2333,7 +2333,8 @@ def check_llmlint(repo: Path) -> list[Finding]:
             Finding(
                 "ERROR",
                 "no `lint-llm` recipe in the justfile",
-                "add a `lint-llm:` recipe that runs `llmlint`, separate from `check` "
+                f"add a `lint-llm:` recipe that runs `{LLMLINT_BIN}` by path, as "
+                "assets/justfile.template does, separate from `check` "
                 "(the tier is non-deterministic, so it stays out of the gate)",
             )
         )
@@ -2345,7 +2346,7 @@ def check_llmlint(repo: Path) -> list[Finding]:
                 "ERROR",
                 "no `lint-llm-diff` recipe in the justfile (the diff-scoped PR check)",
                 "add a `lint-llm-diff:` recipe running "
-                '`llmlint --diff --diff-base "origin/main"` (a plain ref is '
+                f'`{LLMLINT_BIN} --diff --diff-base "origin/main"` (a plain ref is '
                 "three-dot/merge-base) so CI judges only the lines the branch "
                 "changed (see llmlint.md)",
             )
@@ -2360,8 +2361,8 @@ def check_llmlint(repo: Path) -> list[Finding]:
                 "ERROR",
                 "no `lint-llm-validate` recipe in the justfile (the deterministic "
                 "validate gate)",
-                "add a `lint-llm-validate:` recipe running `llmlint validate` so CI "
-                "can run the model-free config/ignore/version-bump checks before the "
+                f"add a `lint-llm-validate:` recipe running `{LLMLINT_BIN} validate` "
+                "so CI can run the model-free config/ignore/version-bump checks before the "
                 "paid model tier (see llmlint.md)",
             )
         )
