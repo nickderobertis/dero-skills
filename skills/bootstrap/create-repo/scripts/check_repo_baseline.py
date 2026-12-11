@@ -2434,20 +2434,72 @@ LLMLINT_CLI_RE = re.compile(r"\bllmlint-cli\b")
 UV_TOOL_DIR_SET_RE = re.compile(r"\bUV_TOOL_DIR=")
 UV_TOOL_BIN_DIR_SET_RE = re.compile(r"\bUV_TOOL_BIN_DIR=")
 UV_TOOL_DIRS_HOME_RE = re.compile(r"""\bUV_TOOL_(?:BIN_)?DIR=["']?(?:\$\{?HOME\b|~)""")
-# `llmlint` run as a command word, which resolves to the first llmlint on PATH. A path
-# (`.tools/llmlint/bin/llmlint`), a just interpolation (`{{quote(llmlint)}}`), a recipe
-# name (`lint-llm`) or a file (`llmlint.yml`) is not one. Quoted text is stripped first.
-BARE_LLMLINT_RE = re.compile(r"(?<![\w./{(-])llmlint(?![\w.-])")
-QUOTED_TEXT_RE = re.compile(r""""[^"]*"|'[^']*'""")
+# A just interpolation (`{{quote(llmlint)}}`) names a variable, never a command.
+JUST_INTERPOLATION_RE = re.compile(r"\{\{.*?\}\}")
+# Tokens that end one shell command and start the next.
+SHELL_COMMAND_SEPARATORS = {";", "&&", "||", "|", "&", "(", ")", "\n"}
+# Words that keep the command position on the word after them.
+SHELL_COMMAND_PREFIXES = {
+    "!",
+    "if",
+    "then",
+    "else",
+    "elif",
+    "while",
+    "until",
+    "do",
+    "exec",
+    "time",
+    "env",
+    "nohup",
+}
+# Lookups whose operand is the command name they resolve from PATH.
+SHELL_COMMAND_LOOKUPS = {"command", "which", "type", "hash"}
 SETTINGS_BARE_LLMLINT_RE = re.compile(r"\bBash\(\s*llmlint\b")
 # A workflow step starts at a `- key:` list item; the step is the text up to the next one.
 WORKFLOW_STEP_START_RE = re.compile(r"^\s*-\s+[A-Za-z_-]+:", re.MULTILINE)
 PROJECT_SCAN_SKIP_DIRS = {"node_modules", ".git", ".nx", "target", ".tools"}
 
 
+def shell_command_words(command: str) -> list[str]:
+    """The command name of each simple command in a shell line, quotes removed.
+
+    A lookup (`command -v x`, `which x`) yields its operand, the name it resolves.
+    """
+    lexer = shlex.shlex(
+        JUST_INTERPOLATION_RE.sub("just_value", command.lstrip("@-")),
+        posix=True,
+        punctuation_chars=True,
+    )
+    lexer.whitespace_split = True
+    try:
+        tokens = list(lexer)
+    except ValueError:  # an unterminated quote: read it as plain words
+        tokens = command.split()
+    names = []
+    at_start = True
+    for token in tokens:
+        if token in SHELL_COMMAND_SEPARATORS:
+            at_start = True
+            continue
+        if not at_start or token == "$":  # `$` opens a `$(...)` substitution
+            continue
+        if (
+            token in SHELL_COMMAND_PREFIXES
+            or token.startswith("-")
+            or ("=" in token and token.split("=", 1)[0].isidentifier())
+        ):
+            continue
+        if token in SHELL_COMMAND_LOOKUPS:
+            continue
+        names.append(token)
+        at_start = False
+    return names
+
+
 def runs_bare_llmlint(command: str) -> bool:
-    """True when a shell line runs `llmlint` as a command word, resolved from PATH."""
-    return bool(BARE_LLMLINT_RE.search(QUOTED_TEXT_RE.sub("", command)))
+    """True when a shell line runs, or looks up, `llmlint` by name from PATH."""
+    return "llmlint" in shell_command_words(command)
 
 
 def skill_llmlint_pin() -> str | None:

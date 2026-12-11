@@ -13,6 +13,7 @@ subprocess with a stubbed external ``llmlint`` — lives in
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import re
 import subprocess
@@ -1906,8 +1907,6 @@ def test_run_buildout_without_composition_line_is_error(tmp_path):
     assert any("determine the stack" in m for m in levels(findings, "ERROR"))
 
 
-# --- the repository-local llmlint install (references/llmlint.md) -----------
-
 LLMLINT_REFERENCE = SKILL_DIR / "references" / "llmlint.md"
 ASSETS = SKILL_DIR / "assets"
 SHARED_LLMLINT = Path(__file__).resolve().parent / "fixtures" / "shared-llmlint"
@@ -2057,6 +2056,37 @@ def test_an_nx_target_on_the_home_bin_path_is_refused(tmp_path):
         "tests/llmlint/project.json `lint-llm`: runs a bare `llmlint` from PATH"
     ) in error.message
     assert_is_the_migration_recipe(error.fix)
+
+
+def test_only_llmlint_in_command_position_counts_as_a_bare_run(tmp_path):
+    repo = write_repo_local_llmlint(make_repo(tmp_path))
+    project = repo / "tests" / "llmlint" / "project.json"
+    project.parent.mkdir(parents=True)
+    targets = {
+        "mention": "echo llmlint is repository-local",
+        "quoted": "'llmlint' validate",
+        "lookup": "command -v llmlint >/dev/null && echo found",
+        "substituted": "echo $(llmlint --version)",
+        "by-path": ".tools/llmlint/bin/llmlint validate",
+    }
+    project.write_text(
+        json.dumps(
+            {
+                "name": "llmlint-tier",
+                "targets": {
+                    name: {"command": command} for name, command in targets.items()
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    error = shared_llmlint_error(crb.audit(repo))
+    flagged = {
+        name
+        for name in targets
+        if f"`{name}`: runs a bare `llmlint` from PATH" in error.message
+    }
+    assert flagged == {"quoted", "lookup", "substituted"}
 
 
 def test_a_recipe_on_the_home_bin_path_is_refused(tmp_path):
