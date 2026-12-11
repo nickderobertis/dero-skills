@@ -35,7 +35,7 @@ pytestmark = pytest.mark.skipif(
 # published at the lockstep version.
 WORKSPACE = {
     "Cargo.toml": (
-        '[workspace]\nmembers = ["crates/core"]\nresolver = "2"\n\n'
+        '[workspace]\nmembers = ["crates/*"]\nresolver = "2"\n\n'
         '[workspace.package]\nversion = "0.1.0"\nedition = "2021"\n'
     ),
     "crates/core/Cargo.toml": (
@@ -43,6 +43,23 @@ WORKSPACE = {
         "edition.workspace = true\n"
     ),
     "crates/core/src/lib.rs": "pub fn core() -> u8 { 1 }\n",
+    # A published crate stating its own version rather than inheriting the root's.
+    "crates/cli/Cargo.toml": (
+        '[package]\nname = "demo-cli"\nversion = "0.1.0"\nedition.workspace = true\n'
+    ),
+    "crates/cli/src/lib.rs": "pub fn cli() -> u8 { 1 }\n",
+    "crates/cli/project.json": json.dumps(
+        {"name": "demo-cli", "root": "crates/cli", "targets": {}}
+    ),
+    # A crate that publishes nothing: published_paths() leaves it out, and so does a release.
+    "crates/internal/Cargo.toml": (
+        '[package]\nname = "demo-internal"\nversion.workspace = true\n'
+        "edition.workspace = true\npublish = false\n"
+    ),
+    "crates/internal/src/lib.rs": "pub fn internal() -> u8 { 1 }\n",
+    "crates/internal/project.json": json.dumps(
+        {"name": "demo-internal", "root": "crates/internal", "targets": {}}
+    ),
     "crates/core/project.json": json.dumps(
         {"name": "demo-core", "root": "crates/core", "targets": {}}
     ),
@@ -70,6 +87,8 @@ WORKSPACE = {
 }
 SOURCES = {
     "crate": "crates/core/src/lib.rs",
+    "cli": "crates/cli/src/lib.rs",
+    "internal": "crates/internal/src/lib.rs",
     "python": "python/sdk/src/demo_sdk/__init__.py",
     "npm": "js/plugin/src/index.js",
     "docs": "tools/docs/README.md",
@@ -103,13 +122,20 @@ esac
 """
 
 # release-plz's `update`, as release-plz 0.3.167 behaves on a pre-1.0 workspace read from git
-# tags (`git_only`): it moves [workspace.package] and Cargo.lock, and writes the crate's own
-# CHANGELOG.md. RELEASE_PLZ_DOUBLE_TO names the version it proposes.
+# tags (`git_only`): it moves the version of each crate it releases where that crate states
+# it — [workspace.package] for an inheriting crate, the crate's own [package] otherwise — and
+# writes the crate's own CHANGELOG.md. RELEASE_PLZ_DOUBLE_TO names the version it proposes
+# for the inheriting crates, RELEASE_PLZ_DOUBLE_CLI_TO the one for demo-cli.
 RELEASE_PLZ_DOUBLE = r"""#!/usr/bin/env bash
 set -euo pipefail
 [ "$1" = update ] || { echo "release-plz double: unexpected $*" >&2; exit 64; }
-sed -i "s/^version = \"[^\"]*\"/version = \"$RELEASE_PLZ_DOUBLE_TO\"/" Cargo.toml
-printf '# Changelog\n\n## [%s]\n' "$RELEASE_PLZ_DOUBLE_TO" >crates/core/CHANGELOG.md
+move() { # <manifest> <version> <changelog>
+  sed -i "s/^version = \"[^\"]*\"/version = \"$2\"/" "$1"
+  printf '# Changelog\n\n## [%s]\n' "$2" >"$3"
+}
+[ -z "${RELEASE_PLZ_DOUBLE_TO:-}" ] || move Cargo.toml "$RELEASE_PLZ_DOUBLE_TO" crates/core/CHANGELOG.md
+[ -z "${RELEASE_PLZ_DOUBLE_CLI_TO:-}" ] ||
+  move crates/cli/Cargo.toml "$RELEASE_PLZ_DOUBLE_CLI_TO" crates/cli/CHANGELOG.md
 """
 
 
@@ -209,7 +235,7 @@ class Lockstep:
         return (self.repo / "target" / "release-proposal").read_text().strip()
 
     def versions(self, ref: str | None = None) -> dict[str, str]:
-        """Every manifest's version, in the checkout or at ``ref`` of the origin."""
+        """Every published manifest's version, in the checkout or at ``ref`` of the origin."""
 
         def read(path: str) -> str:
             if ref is None:
@@ -226,6 +252,12 @@ class Lockstep:
             "Cargo.lock": next(
                 p["version"] for p in lock["package"] if p["name"] == "demo-core"
             ),
+            "crates/cli/Cargo.toml": tomllib.loads(read("crates/cli/Cargo.toml"))[
+                "package"
+            ]["version"],
+            "Cargo.lock demo-cli": next(
+                p["version"] for p in lock["package"] if p["name"] == "demo-cli"
+            ),
             "pyproject.toml": tomllib.loads(read("python/sdk/pyproject.toml"))[
                 "project"
             ]["version"],
@@ -238,7 +270,15 @@ class Lockstep:
 
 def all_at(version: str) -> dict[str, str]:
     return dict.fromkeys(
-        ("Cargo.toml", "Cargo.lock", "pyproject.toml", "package.json"), version
+        (
+            "Cargo.toml",
+            "Cargo.lock",
+            "crates/cli/Cargo.toml",
+            "Cargo.lock demo-cli",
+            "pyproject.toml",
+            "package.json",
+        ),
+        version,
     )
 
 
@@ -325,6 +365,36 @@ def test_release_plz_proposing_more_than_the_commits_raises_the_release(lockstep
     assert lockstep.proposal() == "0.2.0"
     assert lockstep.versions() == all_at("0.2.0")
     assert "release-plz alone: minor" in selected.stdout
+
+
+def test_release_plz_moving_an_explicitly_versioned_crate_raises_the_release(lockstep):
+    # demo-cli states its own version, so release-plz's minor lands in its manifest alone
+    # and the root's [workspace.package] never moves: reading the root misses it.
+    lockstep.change("cli", "fix(cli): narrow a public type")
+    selected = lockstep.select(
+        RELEASE_PLZ=lockstep.release_plz, RELEASE_PLZ_DOUBLE_CLI_TO="0.2.0"
+    )
+    assert selected.returncode == 0, selected.stderr
+    assert "release-plz alone: minor" in selected.stdout
+    assert lockstep.proposal() == "0.2.0"
+    assert lockstep.versions() == all_at("0.2.0")
+    changelog = (lockstep.repo / "CHANGELOG.md").read_text()
+    section = latest_section(changelog)
+    assert section.startswith("## [0.2.0] - ")
+    assert "### Fixed\n\n- *(cli)* narrow a public type" in section
+    # The pull request's body is that same section, with the blank line before 0.1.0's dropped.
+    assert (lockstep.repo / "target/release-notes.md").read_text() + "\n" == section
+    # What release-plz wrote is discarded: its crate changelog never ships.
+    assert not (lockstep.repo / "crates/cli/CHANGELOG.md").exists()
+
+
+def test_a_feature_confined_to_an_unpublished_crate_proposes_nothing(lockstep):
+    lockstep.change("internal", "feat(internal): a new helper")
+    selected = lockstep.select()
+    assert selected.returncode == 0, selected.stderr
+    assert lockstep.proposal() == "none"
+    assert lockstep.versions() == all_at("0.1.0")
+    assert lockstep.git("status", "--porcelain", "--untracked-files=no") == ""
 
 
 @pytest.mark.parametrize(

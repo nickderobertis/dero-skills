@@ -177,7 +177,8 @@ composed Rust shape (`compose_repo_plan.py --ci-cd`) therefore writes
 `release-plz.yml` runs them in place of `release-plz release-pr`. The contract:
 
 - **Every published project counts.** A published project is an Nx project
-  whose root holds a Cargo package, a `package.json` that is not `private`, or a
+  whose root holds a Cargo package not marked `publish = false`, a
+  `package.json` that is not `private`, or a
   `pyproject.toml` with a `[project]` uv does not mark `package = false` — the
   same rules that derive `.github/release-published-paths`, found again on each
   run so a package added later counts. Projects under `tests/` or `fixtures/`
@@ -189,8 +190,9 @@ composed Rust shape (`compose_repo_plan.py --ci-cd`) therefore writes
   a `!` or `BREAKING CHANGE` footer a major from 1.0 and a minor before it; any
   other type nothing. A commit touching only unpublished projects decides nothing.
 - **release-plz's decision is one more input, never the answer.** The workflow
-  runs `release-plz update`, reads the level it chose for the crates, and
-  discards what it wrote. The release level is the **maximum** across every
+  runs `release-plz update`, reads the strongest level it wrote into the root
+  `Cargo.toml` or any published crate stating its own version, and discards what
+  it wrote. The release level is the **maximum** across every
   commit's level and release-plz's: a crate `fix` never masks an SDK `feat`, and
   a crate change release-plz rates higher than its commit type still raises it.
 - **One decision moves everything.** The selector writes that one version into

@@ -4,8 +4,8 @@
 //
 // The contract is references/releasing.md's "Lockstep across many manifests" in the
 // create-repo skill:
-//   - A published project is an Nx project whose root holds a Cargo package, a
-//     package.json that is not `private`, or a pyproject.toml with a [project] uv
+//   - A published project is an Nx project whose root holds a Cargo package not
+//     marked `publish = false`, a package.json that is not `private`, or a pyproject.toml with a [project] uv
 //     does not mark `package = false`: the packages .github/release-published-paths
 //     was derived from, found again on every run so a package added later counts.
 //   - Each Conventional Commit since the tag of the current version (`vX.Y.Z`,
@@ -124,7 +124,9 @@ function publishedProjects() {
     if (projectRoot.split('/').some((part) => UNPUBLISHED_PARTS.has(part))) continue;
     const at = (file) => (projectRoot === '.' || projectRoot === '' ? file : `${projectRoot}/${file}`);
     const manifests = [];
-    if (existsSync(join(root, at('Cargo.toml'))) && readToml(at('Cargo.toml')).package) {
+    // `publish = false` is published_paths()'s rule too: such a crate ships nothing.
+    const crate = existsSync(join(root, at('Cargo.toml'))) ? readToml(at('Cargo.toml')).package : undefined;
+    if (crate && crate.publish !== false) {
       manifests.push({ kind: 'cargo', path: at('Cargo.toml') });
     }
     if (existsSync(join(root, at('package.json')))) {
@@ -158,20 +160,34 @@ function affectsPublished(published, base, head) {
   return names.some((name) => published.has(name));
 }
 
-// release-plz's own level for the crates, with everything it wrote put back.
-function releasePlzLevel(binary, before) {
+// The version a Cargo manifest states itself, or undefined where it inherits one.
+function statedCargoVersion(path) {
+  const data = readToml(path);
+  const version = path === 'Cargo.toml' ? (data.workspace?.package?.version ?? data.package?.version) : data.package?.version;
+  return typeof version === 'string' && VERSION_RE.test(version) ? version : undefined;
+}
+
+// release-plz's own level for the crates — the strongest move it made in the root or any
+// published crate stating its own version — with everything it wrote put back.
+function releasePlzLevel(binary, published) {
+  const crates = [...published.values()].flat().filter((m) => m.kind === 'cargo' && m.path !== 'Cargo.toml');
+  const before = new Map(['Cargo.toml', ...crates.map((m) => m.path)].map((path) => [path, statedCargoVersion(path)]));
   const untracked = () => new Set(git(['ls-files', '--others', '--exclude-standard', '-z'], 'git could not list untracked files', 'rerun inside the checkout').split('\0').filter(Boolean));
   const existing = untracked();
   const done = spawnSync(binary, ['update'], { cwd: root, encoding: 'utf8' });
   if (done.error) fail(`RELEASE_PLZ ('${binary}') is not runnable (${done.error.message})`, 'install the release-plz .github/ci-tool-versions pins, or unset RELEASE_PLZ', 2);
   if (done.status !== 0) {
     process.stderr.write(`${done.stdout}${done.stderr}`);
-    fail('release-plz could not decide the next version (output above)', `fix what it reports (a v${before} tag missing from this clone, say)`);
+    fail('release-plz could not decide the next version (output above)', `fix what it reports (a v${before.get('Cargo.toml')} tag missing from this clone, say)`);
   }
-  const after = lockstepVersion();
+  let level = 'none';
+  for (const [path, was] of before) {
+    const now = statedCargoVersion(path);
+    if (was && now) level = stronger(level, levelBetween(was, now));
+  }
   git(['checkout', '--', '.'], 'git could not restore what release-plz wrote', 'restore the checkout (git checkout -- .) and rerun');
   for (const path of untracked()) if (!existing.has(path)) rmSync(join(root, path), { force: true });
-  return levelBetween(before, after);
+  return level;
 }
 
 function setTomlVersion(path, table, version) {
@@ -284,7 +300,7 @@ if (affectsPublished(published, tag, 'HEAD')) {
   }
 }
 const releasePlz = process.env.RELEASE_PLZ;
-const plzLevel = releasePlz ? releasePlzLevel(releasePlz, before) : 'none';
+const plzLevel = releasePlz ? releasePlzLevel(releasePlz, published) : 'none';
 level = stronger(level, plzLevel);
 
 if (level === 'none') {
