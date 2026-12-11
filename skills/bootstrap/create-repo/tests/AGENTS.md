@@ -23,6 +23,13 @@ for the tiers it can reach:
   project, whose real instrumented cargo-llvm-cov runs over a composed workspace need Rust,
   `strace` and the pinned tools (`ci_cd_shape.ensure_pinned_tools` installs a missing pin).
   Its inputs are the scripts, the composer and the fixture, so nothing else reaches it.
+- **The lockstep release journeys** (`lockstep-release/`) — the
+  `bootstrap-create-repo-lockstep-release` project, which drives the composed
+  `release-select.mjs` and `release-propose.sh` over a composed mixed workspace with real
+  bun, Nx, cargo and git against a scratch origin (only `gh` and `release-plz` doubled).
+  It composes once per session and copies that scratch root per journey. Its inputs are
+  the two scripts, the workflow and justfile templates, `releasing.md` (whose bump policy
+  it parametrizes over), the composer and the fixture, so nothing else reaches it.
 - **The external journeys** (`external/`) — the `bootstrap-create-repo-external`
   project, for journeys that reach an external service.
   `external/test_onebudgetspec_wiring_e2e.py` installs the pinned onebudgetspec

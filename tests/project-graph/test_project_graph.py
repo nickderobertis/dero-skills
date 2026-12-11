@@ -252,6 +252,27 @@ def test_a_change_to_what_the_coverage_suite_exercises_selects_it(changed):
     assert "bootstrap-create-repo-coverage-units" in affected_test_projects(changed)
 
 
+@pytest.mark.parametrize(
+    "changed",
+    [
+        "skills/bootstrap/create-repo/assets/ci/release-select.mjs",
+        "skills/bootstrap/create-repo/assets/ci/release-propose.sh",
+        "skills/bootstrap/create-repo/references/releasing.md",
+        "skills/bootstrap/create-repo/scripts/compose_repo_plan.py",
+    ],
+)
+def test_a_change_to_what_the_lockstep_suite_exercises_selects_it(changed):
+    # The suite drives real Nx, cargo and git per journey, so its edge is `nx.json`'s
+    # `lockstepReleaseFixture` input alone, not a dependency on the whole skill.
+    assert "bootstrap-create-repo-lockstep-release" in affected_test_projects(changed)
+
+
+def test_a_change_to_another_composed_script_leaves_the_lockstep_suite_out():
+    assert "bootstrap-create-repo-lockstep-release" not in affected_test_projects(
+        "skills/bootstrap/create-repo/assets/ci/coverage-unit.sh"
+    )
+
+
 def test_a_change_to_the_baseline_checkers_tests_leaves_the_coverage_suite_out():
     assert "bootstrap-create-repo-coverage-units" not in affected_test_projects(
         "skills/bootstrap/create-repo/tests/test_check_repo_baseline.py"
