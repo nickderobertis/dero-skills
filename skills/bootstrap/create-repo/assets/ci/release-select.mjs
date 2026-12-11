@@ -50,6 +50,7 @@ const git = (args, problem, next) => run('git', args, problem, next);
 
 function readToml(relative) {
   try {
+    // llmlint: ignore[scripts_runtime_independent] Node ships no TOML parser, and every manifest this reads but package.json is TOML; the composed release-plz.yml installs the pinned bun (oven-sh/setup-bun) and launches this as `bun scripts/release-select.mjs`, the shape's JS runner, so its parser is part of the runtime the consumer is given rather than a second, hand-written TOML grammar here.
     return Bun.TOML.parse(readFileSync(join(root, relative), 'utf8'));
   } catch (error) {
     fail(`${relative} is not readable TOML (${error.message})`, 'fix it, then rerun');
