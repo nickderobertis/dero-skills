@@ -8,7 +8,13 @@ import shutil
 
 import pytest
 from ci_cd_shape import run
-from lockstep_fixture import BRANCH, PullRequest, all_at
+from lockstep_fixture import (
+    BRANCH,
+    PullRequest,
+    PullRequestNumber,
+    PullRequestState,
+    all_at,
+)
 
 pytestmark = pytest.mark.skipif(
     not all(shutil.which(tool) for tool in ("bun", "cargo", "git", "jq")),
@@ -47,7 +53,14 @@ def test_the_proposal_opens_one_pull_request_and_updates_it_as_the_window_grows(
 
 
 def test_a_forks_pull_request_on_the_same_branch_name_is_left_alone(lockstep):
-    fork = PullRequest(1, BRANCH, "chore(release): 9.9.9", "a fork's", "open", True)
+    fork = PullRequest(
+        PullRequestNumber(1),
+        BRANCH,
+        "chore(release): 9.9.9",
+        "a fork's",
+        PullRequestState.OPEN,
+        is_cross_repository=True,
+    )
     lockstep.seed_pulls([fork])
     lockstep.change("npm", "fix(plugin): close the reporter")
     proposed = lockstep.release_job()
@@ -188,3 +201,16 @@ def test_an_argument_is_an_invalid_invocation(lockstep):
     proposed = lockstep.propose("0.1.1")
     assert proposed.returncode == 2
     assert "it takes no arguments and received 1" in proposed.stderr
+
+
+@pytest.mark.parametrize("created", ["../outside", "/etc/hosts", "a/../../outside"])
+def test_a_created_file_outside_the_repository_is_refused(lockstep, created):
+    target = lockstep.repo / "target"
+    target.mkdir(exist_ok=True)
+    (target / "release-proposal").write_text("0.1.1\n")
+    (target / "release-notes.md").write_text("## [0.1.1] - 2026-01-01\n")
+    (target / "release-created").write_text(f"{created}\n")
+    proposed = lockstep.propose()
+    assert proposed.returncode == 1
+    assert f"names '{created}', not a path inside the repository" in proposed.stderr
+    assert lockstep.pulls() == []

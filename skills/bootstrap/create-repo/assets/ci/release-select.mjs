@@ -167,6 +167,10 @@ function publishedProjects() {
   run('bunx', ['nx', 'graph', `--file=${graphFile}`], 'nx could not write the project graph', 'fix what it reports (just bootstrap installs the workspace)', { NX_DAEMON: 'false' });
   const nodes = readJson('target/release-graph.json')?.graph?.nodes;
   rmSync(graphFile, { force: true });
+  // This guard and the root guard below have no journey: Nx writes this graph and derives
+  // each root from where the project's file sits, so provoking either means doubling Nx,
+  // the graph the journeys run for real. Each costs one branch; a rewrite outside the
+  // checkout is what they rule out.
   if (!isObject(nodes)) fail('nx wrote a project graph without graph.nodes', 'rerun `bunx nx graph --file=graph.json` and read what it wrote');
   const published = new Map();
   for (const [name, node] of Object.entries(nodes)) {

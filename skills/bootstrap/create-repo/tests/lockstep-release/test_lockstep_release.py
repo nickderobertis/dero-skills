@@ -477,8 +477,39 @@ def test_a_set_version_hook_that_fails_or_undoes_the_move_is_refused(
             {"Cargo.toml": WORKSPACE["Cargo.toml"].replace('"0.1.0"', '"one"')},
             'Cargo.toml states version "one", not X.Y.Z',
         ),
+        (
+            {
+                "crates/cli/Cargo.toml": WORKSPACE["crates/cli/Cargo.toml"]
+                + 'publish = "yes"\n'
+            },
+            'crates/cli/Cargo.toml states publish "yes"',
+        ),
+        (
+            {
+                "python/sdk/pyproject.toml": WORKSPACE["python/sdk/pyproject.toml"]
+                + '\n[tool.uv]\npackage = "no"\n'
+            },
+            'python/sdk/pyproject.toml states [tool.uv] package "no"',
+        ),
+        (
+            {
+                "Cargo.toml": WORKSPACE["Cargo.toml"].replace('"0.1.0"', "'0.1.0'"),
+                "python/sdk/src/demo_sdk/__init__.py": "VALUE = 2\n",
+            },
+            'the root Cargo.toml has no literal `version = "..."` line to move',
+        ),
     ],
-    ids=["toml", "json", "private", "dynamic", "unwritable-version", "root-version"],
+    ids=[
+        "toml",
+        "json",
+        "private",
+        "dynamic",
+        "unwritable-version",
+        "root-version",
+        "publish",
+        "uv-package",
+        "unwritable-root-version",
+    ],
 )
 def test_a_malformed_manifest_is_refused_naming_it(lockstep, files, problem):
     lockstep.land("feat(sdk): stream results", files)

@@ -19,7 +19,9 @@ import shutil
 import subprocess
 import tomllib
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
+from typing import NewType
 
 from ci_cd_shape import compose, run
 
@@ -154,15 +156,23 @@ move() { # <manifest> <version> <changelog>
 # llmlint: ignore-end[e2e_not_mocked]
 
 
+PullRequestNumber = NewType("PullRequestNumber", int)
+
+
+class PullRequestState(StrEnum):
+    OPEN = "open"
+    CLOSED = "closed"
+
+
 @dataclass(frozen=True)
 class PullRequest:
     """One pull request as the gh double records it."""
 
-    number: int
+    number: PullRequestNumber
     head: str
     title: str
     body: str
-    state: str
+    state: PullRequestState
     is_cross_repository: bool
 
 
@@ -359,11 +369,11 @@ class Lockstep:
             return []
         return [
             PullRequest(
-                number=p["number"],
+                number=PullRequestNumber(p["number"]),
                 head=p["head"],
                 title=p["title"],
                 body=p["body"],
-                state=p["state"],
+                state=PullRequestState(p["state"]),
                 is_cross_repository=p["isCrossRepository"],
             )
             for p in json.loads(self.state.read_text())

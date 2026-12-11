@@ -56,8 +56,17 @@ title="chore(release): $version"
 git_as_bot() { git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" "$@"; }
 # Tracked files, the changelog, and what scripts/set-version.sh created (target/release-created).
 created=()
-[ ! -f target/release-created ] || mapfile -t created <target/release-created
-output="$({ git checkout --quiet -B "$branch" && git add --update && git add -- CHANGELOG.md "${created[@]}" &&
+if [ -f target/release-created ]; then
+  mapfile -t created <target/release-created ||
+    fail "cannot read target/release-created" "run bun scripts/release-select.mjs again, which writes it"
+fi
+for path in "${created[@]}"; do
+  [[ -n "$path" && "$path" != /* && "/$path/" != */../* ]] ||
+    fail "target/release-created names '$path', not a path inside the repository" "run bun scripts/release-select.mjs again, which writes it"
+done
+# --literal-pathspecs: a created file's name is a path, never a pattern.
+output="$({ git checkout --quiet -B "$branch" && git add --update &&
+  git --literal-pathspecs add -- CHANGELOG.md "${created[@]}" &&
   git_as_bot commit --quiet -m "$title" &&
   git push --quiet --force origin "HEAD:refs/heads/$branch"; } 2>&1)" || {
   printf '%s\n' "$output" >&2
