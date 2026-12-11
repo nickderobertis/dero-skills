@@ -1741,12 +1741,11 @@ def _coverage_tier(
             "cannot be read\n"
             f"      fix: make `tags` a list of strings and {fix}"
         )
+    # Every entry, repeats included: a second `tier:` tag is refused even when it repeats.
     declared = sorted(
-        {
-            tag.removeprefix(TIER_TAG_PREFIX)
-            for tag in tags
-            if tag.startswith(TIER_TAG_PREFIX)
-        }
+        tag.removeprefix(TIER_TAG_PREFIX)
+        for tag in tags
+        if tag.startswith(TIER_TAG_PREFIX)
     )
     if len(declared) > 1:
         raise WiringError(

@@ -887,7 +887,7 @@ UNCOVERED_TEST = {
 }
 
 
-def tiered_files() -> dict[str, str]:
+def tiered_files(lib_tier: str = "unit") -> dict[str, str]:
     """A workspace with an ordinary crate, a live suite and an ignored-only suite."""
     files = {
         **workspace_files(GOOD_COMPILE),
@@ -896,12 +896,15 @@ def tiered_files() -> dict[str, str]:
         **_crate("crates/quiet", "demo-quiet", ["tier:uncovered"], UNCOVERED_TEST),
     }
     lib = json.loads(files["crates/lib/project.json"])
-    files["crates/lib/project.json"] = json.dumps({**lib, "tags": ["tier:unit"]})
+    files["crates/lib/project.json"] = json.dumps({**lib, "tags": [f"tier:{lib_tier}"]})
     return files
 
 
-def test_only_report_producing_projects_become_units_the_merge_depends_on(tmp_path):
-    files = tiered_files()
+@pytest.mark.parametrize("lib_tier", ["unit", "integration", "e2e"])
+def test_only_report_producing_projects_become_units_the_merge_depends_on(
+    tmp_path, lib_tier
+):
+    files = tiered_files(lib_tier)
     repo = compose(tmp_path / "repo", "rust", "linux", files=files)
     lib = json.loads((repo / "crates/lib/project.json").read_text())["targets"]
     assert lib["test"]["command"].startswith("bash scripts/coverage-unit.sh demo-lib")
@@ -920,13 +923,20 @@ def _second_tier(project: dict) -> None:
     project["tags"] = ["tier:live", "tier:unit"]
 
 
+def _repeated_tier(project: dict) -> None:
+    project["tags"] = ["tier:uncovered", "tier:uncovered"]
+
+
 def _unknown_tier(project: dict) -> None:
     project["tags"] = ["tier:nightly"]
 
 
-def _untagged_ignored(project: dict) -> None:
-    del project["tags"]
-    project["targets"]["test"]["command"] += " --run-ignored all"
+def _untagged_selecting(selector: str):
+    def change(project: dict) -> None:
+        del project["tags"]
+        project["targets"]["test"]["command"] += f" {selector}"
+
+    return change
 
 
 def _tags_not_a_list(project: dict) -> None:
@@ -949,20 +959,38 @@ def _command_not_a_string(project: dict) -> None:
     project["targets"]["test"]["command"] = ["cargo", "nextest", "run"]
 
 
-def _live_over_a_unit(project: dict) -> None:
-    project["targets"]["test"]["command"] = (
-        "bash scripts/coverage-unit.sh demo-quiet -- nextest --locked -p demo-quiet"
-    )
-    project["tags"] = ["tier:live"]
+def _unreported_over_a_unit(tier: str):
+    def change(project: dict) -> None:
+        project["targets"]["test"]["command"] = (
+            "bash scripts/coverage-unit.sh demo-quiet -- nextest --locked -p demo-quiet"
+        )
+        project["tags"] = [f"tier:{tier}"]
+
+    return change
 
 
 @pytest.mark.parametrize(
     ("change", "complaint", "fix"),
     [
         (_second_tier, "in tiers live, unit", "tag it with exactly one of tier:unit"),
+        (_repeated_tier, "in tiers uncovered, uncovered", "tag it with exactly one"),
         (_unknown_tier, "in tier 'nightly'", "tag it with exactly one of tier:unit"),
-        (_untagged_ignored, "runs ignored tests", 'tag it "tier:live"'),
-        (_live_over_a_unit, "still a coverage unit", "give the test target back"),
+        *(
+            (_untagged_selecting(selector), "runs ignored tests", 'tag it "tier:live"')
+            for selector in (
+                "-- --ignored",
+                "-- --include-ignored",
+                "--run-ignored all",
+            )
+        ),
+        *(
+            (
+                _unreported_over_a_unit(tier),
+                "still a coverage unit",
+                "give the test target",
+            )
+            for tier in ("live", "uncovered")
+        ),
         (_tags_not_a_list, "`tags` is not a list of strings", "make `tags` a list"),
         (_tag_not_a_string, "`tags` is not a list of strings", "make `tags` a list"),
         (_targets_not_an_object, "`targets` is not a JSON object", "make `targets`"),
@@ -971,9 +999,13 @@ def _live_over_a_unit(project: dict) -> None:
     ],
     ids=[
         "two-tiers",
+        "repeated-tier",
         "unknown-tier",
-        "untagged-ignored-only",
+        "untagged-ignored",
+        "untagged-include-ignored",
+        "untagged-run-ignored",
         "live-over-a-unit",
+        "uncovered-over-a-unit",
         "tags-not-a-list",
         "tag-not-a-string",
         "targets-not-an-object",
