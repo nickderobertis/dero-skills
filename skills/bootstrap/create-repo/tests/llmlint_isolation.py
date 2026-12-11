@@ -5,8 +5,8 @@ temporary HOME's ``.local/bin``, first on PATH, which records every call. It is 
 double of llmlint. Which llmlint runs is what these tests are about, so the real,
 repository-local llmlint always runs. Only the paid model call is doubled, at the edge
 of oneharness: ``ONEHARNESS_BIN_CLAUDE_CODE`` names a ``claude`` that answers the
-claude-code harness oneharness spawns, with a verdict that every rule holds, and records
-that it was asked. It is named by path, not found on PATH, because a tool such as Nx
+claude-code harness oneharness spawns, with a verdict that every rule holds (or, under
+``JUDGE_HOLDS=false``, that every rule is broken), and records that it was asked. It is named by path, not found on PATH, because a tool such as Nx
 puts its own directories (and whatever ``claude`` they hold) ahead of the test's.
 """
 
@@ -58,6 +58,10 @@ def answer(rule):
 
 
 verdict = {{name: answer(rule) for name, rule in schema["properties"].items()}}
+# JUDGE_HOLDS=false: every rule relevant and broken, as a judge finding violations says.
+if os.environ.get("JUDGE_HOLDS") == "false":
+    for rule in verdict.values():
+        rule["holds"] = False
 print(json.dumps({{"type": "system", "subtype": "init", "session_id": "doubled"}}))
 print(json.dumps({{
     "type": "result", "subtype": "success", "is_error": False,

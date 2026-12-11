@@ -3310,26 +3310,41 @@ def parse_composed_references(agents_text: str) -> list[str]:
     return []
 
 
+def _llmlint_argv(binary: Path, config_paths: list[Path]) -> list[str]:
+    """The buildout's llmlint command line: every config in order, then the ceiling.
+
+    The per-judge ceiling rides the CLI flag, the only place it beats the committed
+    config's own ``oneharness.timeout`` under llmlint's first-config-wins merge.
+    """
+    return [
+        str(binary),
+        *(arg for p in config_paths for arg in ("-c", str(p))),
+        "--timeout",
+        str(BUILDOUT_JUDGE_TIMEOUT_SECS),
+    ]
+
+
 def _default_llmlint_runner(config_paths: list[Path], repo: Path) -> LlmlintResult:
     """Run the audited repo's own llmlint with ``-c CONFIG [-c CONFIG ...]``.
 
     The binary is the repository-local one at ``LLMLINT_BIN``, as the repo's recipes run
     it, with its bundled ``oneharness``. An llmlint on PATH belongs to some other
     repository (or none), so a missing binary is reported missing, never substituted.
+    The same holds for the bundled ``oneharness``: without it, llmlint would reach
+    whichever ``oneharness`` PATH or an inherited ``LLMLINT_ONEHARNESS_BIN`` names, so
+    an install missing it is an incomplete install, reported missing too.
     """
     binary = repo / LLMLINT_BIN
     if not (binary.is_file() and os.access(binary, os.X_OK)):
         return LlmlintResult(LLMLINT_MISSING, "", f"no llmlint at {LLMLINT_BIN}")
-    env = dict(os.environ)
-    if (repo / LLMLINT_ONEHARNESS_BIN).is_file():
-        env["LLMLINT_ONEHARNESS_BIN"] = str(repo / LLMLINT_ONEHARNESS_BIN)
+    oneharness = repo / LLMLINT_ONEHARNESS_BIN
+    if not (oneharness.is_file() and os.access(oneharness, os.X_OK)):
+        return LlmlintResult(
+            LLMLINT_MISSING, "", f"no bundled oneharness at {LLMLINT_ONEHARNESS_BIN}"
+        )
+    env = {**os.environ, "LLMLINT_ONEHARNESS_BIN": str(oneharness)}
     proc = subprocess.run(
-        [
-            str(binary),
-            *(arg for p in config_paths for arg in ("-c", str(p))),
-            "--timeout",
-            str(BUILDOUT_JUDGE_TIMEOUT_SECS),
-        ],
+        _llmlint_argv(binary, config_paths),
         cwd=repo,
         env=env,
         capture_output=True,
@@ -3381,7 +3396,7 @@ def _buildout_findings(rc: int, out: str, err: str, n: int) -> list[Finding]:
                 Finding(
                     "ERROR",
                     f"llmlint is not installed in this repository ({LLMLINT_BIN}), "
-                    "so the buildout tier could not run",
+                    f"so the buildout tier could not run ({err or 'not found'})",
                     "run the repository's `just setup-llmlint` (scripts/setup-llmlint.sh) "
                     "to install its pinned llmlint, then re-run — the checker never "
                     "falls back to an llmlint on PATH — or drop --buildout to run only "
@@ -3392,7 +3407,7 @@ def _buildout_findings(rc: int, out: str, err: str, n: int) -> list[Finding]:
             # A concrete next action first; the raw llmlint stderr is appended as
             # context, never used as the whole fix.
             fix = (
-                "confirm the harness is authenticated (`llmlint doctor`) and the "
+                f"confirm the harness is authenticated (`{LLMLINT_BIN} doctor`) and the "
                 "composition in AGENTS.md is valid, then re-run"
             )
             detail = _trim(err or out)

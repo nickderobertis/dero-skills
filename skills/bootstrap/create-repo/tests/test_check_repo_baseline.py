@@ -1797,6 +1797,23 @@ def test_run_buildout_passes_committed_config_before_the_temp_one(tmp_path):
     assert len(seen["cfgs"]) == 2  # committed config, then the temp buildout one
 
 
+def test_the_buildout_runs_every_config_in_order_then_its_judge_ceiling(tmp_path):
+    # The configs keep run_buildout's order (committed first, so it wins), and the
+    # buildout's per-judge ceiling rides the CLI flag, the only place it beats the
+    # committed config's own `oneharness.timeout` under first-config-wins.
+    binary = tmp_path / ".tools/llmlint/bin/llmlint"
+    committed, buildout = tmp_path / "llmlint.yml", tmp_path / "buildout-x.yml"
+    assert crb._llmlint_argv(binary, [committed, buildout]) == [
+        str(binary),
+        "-c",
+        str(committed),
+        "-c",
+        str(buildout),
+        "--timeout",
+        "900",
+    ]
+
+
 def test_run_buildout_without_committed_config_runs_the_temp_one_alone(tmp_path):
     # A repo whose ongoing config isn't composed yet still gets the buildout run.
     seen = {}
@@ -1935,7 +1952,7 @@ def install_contract() -> dict[str, str]:
 def template_llmlint_recipes() -> str:
     """The llmlint section of assets/justfile.template, as a generated repo has it."""
     text = (ASSETS / "justfile.template").read_text(encoding="utf-8")
-    start = text.index("# This repository's own llmlint")
+    start = text.index("# The repository-local llmlint (see")
     return text[start : text.index("# Optional, but a common addition")]
 
 

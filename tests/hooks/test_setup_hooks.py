@@ -232,11 +232,28 @@ def test_session_setup_installs_this_repositorys_own_llmlint_past_a_decoy(tmp_pa
     assert version.stdout.strip() == f"llmlint {pin}"
     assert f"ready (llmlint {pin})" in done.stderr
     host.assert_untouched()
-    # The session's PATH gains the repository's own bin directory, nothing shared.
-    assert (
-        f'export PATH={repo / ".tools" / "llmlint" / "bin"}:"$PATH"\n'
-        in env_file.read_text(encoding="utf-8")
+
+    # A later Bash call in that session sources the environment file over the PATH it
+    # already has, decoy first. That PATH survives whole, a directory with a space in
+    # it included, behind the repository's own bin directory, so a bare `llmlint`
+    # there is this repository's at its pin.
+    spaced = tmp_path / "dir with space"
+    spaced.mkdir()
+    existing = f"{host.env['PATH']}{os.pathsep}{spaced}"
+    later = run(
+        tmp_path,
+        "bash",
+        "-c",
+        'source "$1" && command -v llmlint && llmlint --version && printf %s "$PATH"',
+        "later-call",
+        str(env_file),
+        env={**env, "PATH": existing},
     )
+    resolved, reported, path = later.stdout.split("\n", 2)
+    assert resolved == str(llmlint)
+    assert reported == f"llmlint {pin}"
+    assert path == f"{llmlint.parent}{os.pathsep}{existing}"
+    host.assert_untouched()
 
 
 def test_setup_llmlint_reads_its_pin_outside_git_and_replaces_another_release(

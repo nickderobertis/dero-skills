@@ -15,6 +15,7 @@ own, so a warm cache makes that cheap, but the index is still contacted.
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -241,6 +242,37 @@ def test_the_installer_installs_the_pin_into_the_repository_only(installed):
     host.assert_decoy_untouched()
 
 
+def test_a_later_session_call_resolves_the_repository_local_llmlint(
+    installed, tmp_path
+):
+    """A later Bash call of the session sources the environment file the installer wrote.
+
+    Its PATH is the one the host gave it, decoy first, with a directory holding a space
+    appended. That PATH survives whole behind the repository's own bin directory, so a
+    bare `llmlint` in the session is the repository's own at its pin.
+    """
+    repo, host = installed.repo, installed.host
+    spaced = tmp_path / "dir with space"
+    spaced.mkdir()
+    existing = f"{host.env['PATH']}{os.pathsep}{spaced}"
+    later = run(
+        repo,
+        host,
+        "bash",
+        "-c",
+        'source "$1" && command -v llmlint && llmlint --version && printf %s "$PATH"',
+        "later-call",
+        str(installed.env_file),
+        PATH=existing,
+    )
+    assert later.returncode == 0, later.stderr
+    resolved, reported, path = later.stdout.split("\n", 2)
+    assert resolved == str(repo / LLMLINT_BIN)
+    assert reported == f"llmlint {pinned_release(repo)}"
+    assert path == f"{(repo / LLMLINT_BIN).parent}{os.pathsep}{existing}"
+    host.assert_decoy_untouched()
+
+
 def test_lint_llm_validate_runs_the_repository_local_llmlint(installed):
     done = run(installed.repo, installed.host, "just", "lint-llm-validate")
     assert done.returncode == 0, done.stdout + done.stderr
@@ -266,6 +298,31 @@ def test_lint_llm_diff_judges_the_branch_through_the_repository_local_llmlint(
     done = run(installed.repo, host, "just", "lint-llm-diff")
     assert done.returncode == 0, done.stdout + done.stderr
     assert re.search(r"\d+ rules?: \d+ passed, 0 failed", done.stdout), done.stdout
+    assert host.judge_call_count() > before
+    host.assert_decoy_untouched()
+
+
+def test_buildout_surfaces_the_judges_violations_as_a_failing_invariant(installed):
+    """The judge the repository's llmlint asks finds every buildout rule broken.
+
+    The real llmlint reports those violations and the checker fails on them, naming
+    them a structural issue. Only the judge's verdict differs from the passing run.
+    """
+    host = installed.host
+    before = host.judge_call_count()
+    done = run(
+        installed.repo,
+        host,
+        "uv",
+        "run",
+        "--script",
+        str(SCRIPT),
+        str(installed.repo),
+        "--buildout",
+        JUDGE_HOLDS="false",
+    )
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "structural issue" in done.stderr, done.stderr
     assert host.judge_call_count() > before
     host.assert_decoy_untouched()
 
@@ -296,6 +353,18 @@ def test_every_consumer_refuses_a_missing_install_then_the_installer_restores_it
     fresh = install(tmp_path)
     repo, host = fresh.repo, fresh.host
     assert fresh.setup.returncode == 0, fresh.setup.stderr
+    # An install missing only its bundled oneharness is incomplete: the checker
+    # reports it missing rather than let llmlint reach some other oneharness.
+    (repo / LLMLINT_BIN).with_name("oneharness").unlink()
+    before = host.judge_call_count()
+    buildout = run(
+        repo, host, "uv", "run", "--script", str(SCRIPT), str(repo), "--buildout"
+    )
+    assert buildout.returncode == 1, buildout.stdout + buildout.stderr
+    assert "llmlint is not installed in this repository" in buildout.stderr
+    assert "no bundled oneharness at .tools/llmlint/bin/oneharness" in buildout.stderr
+    assert "`just setup-llmlint`" in buildout.stderr
+    assert host.judge_call_count() == before
     shutil.rmtree(repo / ".tools")
     missing = (
         "llmlint not installed at .tools/llmlint/bin/llmlint — run 'just setup-llmlint'"
