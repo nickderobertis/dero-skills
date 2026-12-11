@@ -856,3 +856,205 @@ def test_coverage_merge_accepts_every_supported_record_form(tmp_path):
     done = _merge(tmp_path, "--fail-under-lines", "50", "--dir", "d", "--unit", "a")
     assert done.returncode == 0, done.stderr
     assert "lines covered: 1\nlines total: 2\n" in done.stdout
+
+
+def _crate(directory: str, package: str, tags: list[str], test: dict) -> dict[str, str]:
+    """A workspace member with one ignored test, whose project declares ``tags``."""
+    return {
+        f"{directory}/Cargo.toml": (
+            f'[package]\nname = "{package}"\nversion = "0.1.0"\nedition = "2021"\n'
+        ),
+        f"{directory}/src/lib.rs": "pub fn value() -> u8 { 2 }\n",
+        f"{directory}/tests/live.rs": "#[test]\n#[ignore]\nfn calls_out() {}\n",
+        f"{directory}/project.json": json.dumps(
+            {
+                "name": package,
+                "root": directory,
+                "tags": tags,
+                "targets": {"test": test},
+            }
+        ),
+    }
+
+
+# Neither declares `cache: false`, and the uncovered one's own inputs and outputs are ones
+# the shared test cache's rewrite would replace and filter, so any rewrite shows.
+LIVE_TEST = {"command": "cargo test --locked -p demo-live -- --ignored"}
+UNCOVERED_TEST = {
+    "command": "cargo nextest run --locked -p demo-quiet",
+    "inputs": ["default"],
+    "outputs": ["{workspaceRoot}/target/quiet"],
+}
+
+
+def tiered_files(lib_tier: str = "unit") -> dict[str, str]:
+    """A workspace with an ordinary crate, a live suite and an ignored-only suite."""
+    files = {
+        **workspace_files(GOOD_COMPILE),
+        ".cargo/config.toml": '[build]\ntarget-dir = "target"\n[profile.dev]\ndebug = 1\n',
+        **_crate("crates/live", "demo-live", ["tier:live"], LIVE_TEST),
+        **_crate("crates/quiet", "demo-quiet", ["tier:uncovered"], UNCOVERED_TEST),
+    }
+    lib = json.loads(files["crates/lib/project.json"])
+    files["crates/lib/project.json"] = json.dumps({**lib, "tags": [f"tier:{lib_tier}"]})
+    return files
+
+
+@pytest.mark.parametrize("lib_tier", ["unit", "integration", "e2e"])
+def test_only_report_producing_projects_become_units_the_merge_depends_on(
+    tmp_path, lib_tier
+):
+    files = tiered_files(lib_tier)
+    repo = compose(tmp_path / "repo", "rust", "linux", files=files)
+    lib = json.loads((repo / "crates/lib/project.json").read_text())["targets"]
+    assert lib["test"]["command"].startswith("bash scripts/coverage-unit.sh demo-lib")
+    for directory in ("live", "quiet"):
+        relative = f"crates/{directory}/project.json"
+        assert json.loads((repo / relative).read_text()) == json.loads(files[relative])
+    root = json.loads((repo / "project.json").read_text())
+    merge = root["targets"]["coverage"]
+    assert merge["command"].endswith("--unit demo-lib")
+    assert merge["dependsOn"] == [{"projects": ["demo-lib"], "target": "test"}]
+    assert root["implicitDependencies"] == ["demo-lib"]
+    assert "ERROR" not in findings(repo)
+
+
+def _second_tier(project: dict) -> None:
+    project["tags"] = ["tier:live", "tier:unit"]
+
+
+def _repeated_tier(project: dict) -> None:
+    project["tags"] = ["tier:uncovered", "tier:uncovered"]
+
+
+def _unknown_tier(project: dict) -> None:
+    project["tags"] = ["tier:nightly"]
+
+
+def _untagged_selecting(selector: str):
+    def change(project: dict) -> None:
+        del project["tags"]
+        project["targets"]["test"]["command"] += f" {selector}"
+
+    return change
+
+
+def _tags_not_a_list(project: dict) -> None:
+    project["tags"] = "tier:uncovered"
+
+
+def _tag_not_a_string(project: dict) -> None:
+    project["tags"] = ["tier:uncovered", 7]
+
+
+def _targets_not_an_object(project: dict) -> None:
+    project["targets"] = ["test"]
+
+
+def _test_not_an_object(project: dict) -> None:
+    project["targets"]["test"] = "cargo nextest run -p demo-quiet"
+
+
+def _command_not_a_string(project: dict) -> None:
+    project["targets"]["test"]["command"] = ["cargo", "nextest", "run"]
+
+
+def _unreported_over_a_unit(tier: str):
+    def change(project: dict) -> None:
+        project["targets"]["test"]["command"] = (
+            "bash scripts/coverage-unit.sh demo-quiet -- nextest --locked -p demo-quiet"
+        )
+        project["tags"] = [f"tier:{tier}"]
+
+    return change
+
+
+@pytest.mark.parametrize(
+    ("change", "complaint", "fix"),
+    [
+        (_second_tier, "in tiers live, unit", "tag it with exactly one of tier:unit"),
+        (_repeated_tier, "in tiers uncovered, uncovered", "tag it with exactly one"),
+        (_unknown_tier, "in tier 'nightly'", "tag it with exactly one of tier:unit"),
+        *(
+            (_untagged_selecting(selector), "runs ignored tests", 'tag it "tier:live"')
+            for selector in (
+                "-- --ignored",
+                "-- --include-ignored",
+                "--run-ignored all",
+            )
+        ),
+        *(
+            (
+                _unreported_over_a_unit(tier),
+                "still a coverage unit",
+                "give the test target",
+            )
+            for tier in ("live", "uncovered")
+        ),
+        (_tags_not_a_list, "`tags` is not a list of strings", "make `tags` a list"),
+        (_tag_not_a_string, "`tags` is not a list of strings", "make `tags` a list"),
+        (_targets_not_an_object, "`targets` is not a JSON object", "make `targets`"),
+        (_test_not_an_object, "`test` target is not a JSON", "make `targets.test`"),
+        (_command_not_a_string, "command is not a string", "make `targets.test.c"),
+    ],
+    ids=[
+        "two-tiers",
+        "repeated-tier",
+        "unknown-tier",
+        "untagged-ignored",
+        "untagged-include-ignored",
+        "untagged-run-ignored",
+        "live-over-a-unit",
+        "uncovered-over-a-unit",
+        "tags-not-a-list",
+        "tag-not-a-string",
+        "targets-not-an-object",
+        "test-not-an-object",
+        "command-not-a-string",
+    ],
+)
+def test_a_project_whose_participation_is_ambiguous_is_refused_before_any_write(
+    tmp_path, change, complaint, fix
+):
+    files = tiered_files()
+    quiet = json.loads(files["crates/quiet/project.json"])
+    change(quiet)
+    files["crates/quiet/project.json"] = json.dumps(quiet)
+    with pytest.raises(AssertionError) as refused:
+        compose(tmp_path / "repo", "rust", "linux", files=files)
+    message = str(refused.value)
+    assert "crates/quiet/project.json" in message and "demo-quiet" in message
+    assert complaint in message, message
+    assert f"fix: {fix}" in message and "then re-run --ci-cd." in message
+    assert "Traceback" not in message
+    repo = tmp_path / "repo"
+    assert not (repo / "scripts/coverage-unit.sh").exists()
+    lib = repo / "crates/lib/project.json"
+    assert json.loads(lib.read_text()) == json.loads(files["crates/lib/project.json"])
+
+
+def test_a_workspace_with_no_report_producing_project_gets_no_merge(tmp_path):
+    files = tiered_files()
+    lib = json.loads(files["crates/lib/project.json"])
+    files["crates/lib/project.json"] = json.dumps({**lib, "tags": ["tier:live"]})
+    repo = compose(tmp_path / "repo", "rust", "linux", files=files)
+    for directory in ("lib", "live", "quiet"):
+        relative = f"crates/{directory}/project.json"
+        assert json.loads((repo / relative).read_text()) == json.loads(files[relative])
+    root_path = repo / "project.json"
+    root = json.loads(root_path.read_text()) if root_path.is_file() else {}
+    assert "coverage" not in root.get("targets", {})
+    assert not set(root.get("implicitDependencies", [])) & {"demo-lib", "demo-live"}
+
+
+def test_rust_reference_names_every_tier_the_composer_reads():
+    composer = (CI.parents[1] / "scripts" / "compose_repo_plan.py").read_text()
+    enum = re.search(
+        r"class CoverageTier\(StrEnum\):(.*?)\n    @property", composer, re.S
+    )
+    assert enum, "the composer declares no CoverageTier"
+    tiers = re.findall(r'^    [A-Z0-9_]+ = "([a-z0-9-]+)"$', enum.group(1), re.M)
+    assert tiers, "the composer declares no tier"
+    reference = (CI.parents[1] / "references/languages/rust.md").read_text()
+    for tier in tiers:
+        assert f"`tier:{tier}`" in reference, tier
