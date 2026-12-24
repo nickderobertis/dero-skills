@@ -177,9 +177,7 @@ there that was assumed rather than checked. This is the floor, not the ceiling;
 the two automated gates the checklist ends on are necessary but not sufficient.
 
 If you no longer have the plan, regenerate it (`compose_repo_plan.py --shape ...
--o REPO_PLAN.md`) and walk its checklist. It always opens with `base.md`'s
-universal items (agent layer, decisions not inventories, command surface, strict
-gate, coverage, real e2e, upgrade) and closes with the two automated gates:
+-o REPO_PLAN.md`) and walk its checklist. Then run the gates below:
 
 1. `just check` passes locally from a clean state, **and**
 2. the baseline checker passes, deterministic checks **and** the buildout tier:
@@ -519,13 +517,8 @@ composer's `--intersection` choices automatically.
   config, nothing to install), skips fork PRs, and is deliberately not a required
   check. See [`references/ci.md`](./references/ci.md).
 - [`scripts/check_repo_baseline.py`](./scripts/check_repo_baseline.py) — the
-  deterministic, stdlib-only audit. It checks the agent layer, command surface, e2e/coverage signals, CI, the PR template, the
-  suppressions review comment, the CI/CD shape and its ten budgets, and the
-  llmlint tier — going past presence (placeholder recipes, a `check` that skips
-  `test`, a do-nothing CI file all fail). `--help` lists the checks; `--buildout`
-  additionally *runs* the one-time llmlint buildout tier for the stack `llmlint.yml` names
-  (non-deterministic, needs the repository's own `.tools/llmlint` install, so it
-  is opt-in). Silent on success.
+  baseline audit, run in step 9 and again before handing off. `--help` lists what
+  it checks and what `--buildout` adds.
 - [`scripts/setup_github_governance.py`](./scripts/setup_github_governance.py) —
   applies (or, with `--verify`, reads back) the merge model + branch protection
   from the "Repository settings" section of
