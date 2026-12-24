@@ -93,10 +93,9 @@ for that skill's test tiers and its harness eval.
 
 ## Project graph
 
-`bunx nx show projects` prints the projects. Why they are split as they are, and the
-named inputs holding cross-project edges in place, are in
-[`docs/project-graph.md`](docs/project-graph.md). One rule belongs here because
-breaking it is silent: **a target reading a file outside its project needs a named
+Why the projects are split as they are, and the named inputs holding cross-project
+edges in place, are in [`docs/project-graph.md`](docs/project-graph.md). One rule
+belongs here because breaking it is silent: **a target reading a file outside its project needs a named
 input in `nx.json`**, or a cached pass outlives an edit to that file.
 
 ## Invariants (non-negotiable)

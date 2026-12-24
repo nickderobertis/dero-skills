@@ -69,10 +69,9 @@ clone, run one command, and trust.
    `just bootstrap` so the lockfile records the pin.
 4. **Make the gates strict and deterministic.** Formatting, linting, type
    checking, and tests fail on issues — no warnings-only mode; a suppressed
-   diagnostic carries its reason and is tracked. Tests run with coverage
-   measured and the gate fails below the threshold: 95% line coverage by default,
-   96 on the LCOV basis for Rust, lower only with a documented reason in
-   `AGENTS.md`. Avoid environment-dependent checks.
+   diagnostic carries its reason and is tracked. Coverage is part of the gate, at
+   the threshold [`references/ci.md`](./references/ci.md) sets. Avoid
+   environment-dependent checks.
 5. **Make every script agent-friendly.** A script's output is context the next
    agent reads. Emit almost nothing on success; on failure, print the exact
    error and a concrete suggested action.
@@ -99,8 +98,7 @@ clone, run one command, and trust.
    [`references/tools/onebudgetspec.md`](./references/tools/onebudgetspec.md);
    meet them by cutting work, never by sharding.
    The judgment left to you: implement every placeholder recipe the workflows
-   call (`just bootstrap`, `just supply-chain`, `just release <job> <phase>`)
-   for the repository's build — each fails its job until you do. No pre-push
+   call for the repository's build. No pre-push
    hook runs the gate: CI owns it, and CI that doesn't invoke the gate proves
    nothing. If the repo ships something users install, also add the end-user
    install job that [`references/ci.md`](./references/ci.md) describes — `just
@@ -128,14 +126,10 @@ clone, run one command, and trust.
 
 ## Verification (run before handing off)
 
-Do not declare the repo done from inspection. The checklist is **not a static
-list here** — it is assembled per-stack by the composer (step 2) from the
-`## Verification` items that live with each reference, so it carries exactly the
-checks your shape, language(s), and cross-cutting choices imply and grows when a
-reference does. Walk the checklist the plan emitted, in order, confirming each
-component piece is actually present and real — most "skipped steps" are an item
-there that was assumed rather than checked. This is the floor, not the ceiling;
-the gates below are necessary but not sufficient.
+Walk the checklist the plan emitted, in order, confirming each component piece is
+actually present and real — most "skipped steps" are an item there that was assumed
+rather than checked. This is the floor, not the ceiling; the gates below are
+necessary but not sufficient.
 
 If you no longer have the plan, regenerate it with the same composer command.
 The repo is not done until all of these pass:
@@ -227,8 +221,7 @@ one, with its own `## Verification` section; the composer picks it up.
 
 ## Templates, composer, and checker
 
-Each script's `--help` lists its options. The composer writes the CI/CD shape,
-`llmlint.yml` and `oneharness.toml` itself; copy the other templates by hand.
+Each script's `--help` lists its options.
 
 - [`scripts/compose_repo_plan.py`](./scripts/compose_repo_plan.py) — the plan
   (step 2), the budgets setup (step 3) and the CI/CD shape (step 7). Its
@@ -239,17 +232,9 @@ Each script's `--help` lists its options. The composer writes the CI/CD shape,
 - [`scripts/setup_github_governance.py`](./scripts/setup_github_governance.py) —
   applies the "Repository settings" of [`references/ci.md`](./references/ci.md),
   or with `--verify` reads them back.
-- [`assets/AGENTS.md.template`](./assets/AGENTS.md.template) → `AGENTS.md`.
-- [`assets/claude-settings.json.template`](./assets/claude-settings.json.template)
-  → `.claude/settings.json`.
-- [`assets/session-setup.sh.template`](./assets/session-setup.sh.template) →
-  `scripts/session-setup.sh`.
-- [`assets/justfile.template`](./assets/justfile.template) → `justfile`.
 - [`assets/setup-llmlint.sh.template`](./assets/setup-llmlint.sh.template) →
   `scripts/setup-llmlint.sh`, with its pins from
   [`assets/ci-tool-versions.template`](./assets/ci-tool-versions.template) →
   `.github/ci-tool-versions`.
-- [`assets/pull_request_template.md.template`](./assets/pull_request_template.md.template)
-  → `.github/pull_request_template.md`.
 - [`assets/notignored.yml.template`](./assets/notignored.yml.template) →
   `.github/workflows/notignored.yml`, only without the composed CI shape.
