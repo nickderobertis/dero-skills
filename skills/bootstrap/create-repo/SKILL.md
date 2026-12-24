@@ -58,12 +58,12 @@ clone, run one command, and trust.
    auto-includes the right intersection (e.g. `cli` + `python` → `python-cli`).
    Run `--list` to see the available flags, or
    [`references/composing.md`](./references/composing.md) for the model and
-   worked examples. **Record the composition** the plan
-   prints — the shape, the language(s), the references composed, and which
-   guidance you excluded and why — in the "Stack and composition" section of
-   `AGENTS.md`; the baseline checker verifies it is filled in. Exclusions are for
-   *optional tooling and layout* that doesn't fit (asdf, direnv, `src` layout, a
-   release pipeline) — never for the non-negotiable invariants: a strict gate,
+   worked examples. Do not copy the composition into `AGENTS.md`: `llmlint.yml`
+   names the references, `nx show projects` prints the projects and `just --list`
+   the recipes. `AGENTS.md` takes what no tool shows — the constraints, and any
+   guidance you left out on purpose with the reason, which nothing checks.
+   Exclusions are for *optional tooling and layout* that doesn't fit (asdf, direnv,
+   `src` layout, a release pipeline) — never for the non-negotiable invariants: a strict gate,
    realistic un-mocked e2e proportionate to the change (per
    `changed_behavior_has_e2e` in [the base rules](./assets/llmlint/base.llmlint.yml)),
    and CI that proves the artifact. This rule is the authoritative criterion
@@ -96,8 +96,8 @@ clone, run one command, and trust.
    real artifact across real boundaries the way a user does. "Done" means
    **complete, not minimal** for journeys owing e2e under that criterion:
    happy path *and* failure/recovery — not one smoke test. Coverage is a floor
-   (satisfiable with mocks that prove nothing), not the target. Enumerate the
-   journeys in `AGENTS.md` so coverage is auditable and grows with the repo.
+   (satisfiable with mocks that prove nothing), not the target. The suite is the
+   record of the journeys covered, so `AGENTS.md` does not list them.
 7. **Add CI that proves the artifact, inside its time budgets.** Write the CI
    and CD shape and its budgets with `uv run --script
    scripts/compose_repo_plan.py --ci-cd <repo>` (`--help` lists its options);
@@ -178,7 +178,7 @@ the two automated gates the checklist ends on are necessary but not sufficient.
 
 If you no longer have the plan, regenerate it (`compose_repo_plan.py --shape ...
 -o REPO_PLAN.md`) and walk its checklist. It always opens with `base.md`'s
-universal items (agent layer, recorded composition, command surface, strict
+universal items (agent layer, decisions not inventories, command surface, strict
 gate, coverage, real e2e, upgrade) and closes with the two automated gates:
 
 1. `just check` passes locally from a clean state, **and**
@@ -190,7 +190,7 @@ gate, coverage, real e2e, upgrade) and closes with the two automated gates:
 
    Without `--buildout` it runs only the deterministic checks (silent on success);
    with it, it also composes and runs the one-time llmlint buildout tier for the
-   stack recorded in `AGENTS.md`. **and**
+   stack `llmlint.yml` names. **and**
 3. the repo-side governance matches (the filesystem checker cannot see it):
 
    ```bash
@@ -282,7 +282,7 @@ a suggested fix.
      traceable to the user's own input — never the agent's own. That provenance
      restriction is `DESIGN.md`'s alone: a record mixing the user's direction
      with the agent's guesses is worse than none, because a future reader can't
-     tell them apart. The composition rationale in "Stack and composition" is
+     tell them apart. The reason an optional tool was left out is
      agent-authored by design and unaffected.
    - Always make `CLAUDE.md` a symlink to `AGENTS.md` so the two never drift.
    - Set up `.claude/settings.json` with a narrow allowlist among the first
@@ -345,7 +345,6 @@ a suggested fix.
       JS exists) is fine; the baggage to avoid is a framework that re-specifies
       the tools the gate already runs. For pre-push policy, follow
       [`references/ci.md`](references/ci.md#push-hooks).
-      <!-- llmlint: ignore[no_redundant_instruction_pointers] This link identifies the single authoritative push-hook policy required for derived guidance; copying the rule here would create a second source. -->
     - Avoid previews, multiple install profiles, and noisy defaults; minimize
       ongoing maintenance burden.
 13. **Updates should be regular and validated.**
@@ -520,12 +519,11 @@ composer's `--intersection` choices automatically.
   config, nothing to install), skips fork PRs, and is deliberately not a required
   check. See [`references/ci.md`](./references/ci.md).
 - [`scripts/check_repo_baseline.py`](./scripts/check_repo_baseline.py) — the
-  deterministic, stdlib-only audit. It checks the agent layer, recorded
-  composition, command surface, e2e/coverage signals, CI, the PR template, the
+  deterministic, stdlib-only audit. It checks the agent layer, command surface, e2e/coverage signals, CI, the PR template, the
   suppressions review comment, the CI/CD shape and its ten budgets, and the
   llmlint tier — going past presence (placeholder recipes, a `check` that skips
   `test`, a do-nothing CI file all fail). `--help` lists the checks; `--buildout`
-  additionally *runs* the one-time llmlint buildout tier for the recorded stack
+  additionally *runs* the one-time llmlint buildout tier for the stack `llmlint.yml` names
   (non-deterministic, needs the repository's own `.tools/llmlint` install, so it
   is opt-in). Silent on success.
 - [`scripts/setup_github_governance.py`](./scripts/setup_github_governance.py) —

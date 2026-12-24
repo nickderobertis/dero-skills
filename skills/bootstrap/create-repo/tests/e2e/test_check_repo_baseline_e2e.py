@@ -14,6 +14,7 @@ defined in exactly one place.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -53,6 +54,17 @@ def _run_script(repo: Path):
         capture_output=True,
         text=True,
     )
+
+
+def test_e2e_an_agents_md_recording_no_stack_passes_without_a_note(tmp_path):
+    # The fleet repository (test_check_repo_baseline_fleet_e2e.py) still has the
+    # section, and passes the same way.
+    repo = make_repo(tmp_path)
+    agents = (repo / "AGENTS.md").read_text(encoding="utf-8")
+    assert not re.search(r"stack|compos|references|projects|recipes", agents, re.I)
+    result = _run_script(repo)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"OK    baseline invariants satisfied: {repo.resolve()}\n"
 
 
 def test_e2e_repo_without_a_project_graph_warns_but_still_exits_zero(tmp_path):

@@ -18,13 +18,11 @@ Checks:
   * AGENTS.md is reasonably terse (advisory WARN only): it is always-loaded
     context, so a file well past the soft line cap is a nudge to tighten the
     prose and push folder-scoped or rarely-relevant content into a nested
-    AGENTS.md or a linked reference doc.
+    AGENTS.md or a linked reference doc. Nothing asks it to list the stack, the
+    projects or the recipes: llmlint.yml, `nx show projects` and `just --list` hold
+    those.
   * CLAUDE.md is a symlink that resolves to AGENTS.md (no drift).
   * .claude/settings.json exists and is valid JSON (the agent allowlist).
-  * AGENTS.md records how the repo was composed from the skill's reference
-    pieces (a `stack`/`composition` section, filled in — not the template
-    placeholder), so "build up from the component pieces" is a written,
-    auditable decision rather than a step quietly skipped.
   * The repo runs its targets through a monorepo orchestrator's project graph
     (advisory WARN only): `nx.json` is present and the gate recipes delegate to
     it. Every repo this skill stands up is a monorepo, but a repo bootstrapped
@@ -116,10 +114,11 @@ Checks:
     recipe; the repository-local installer passes when its pin and gitignore
     entry are in place.
     Presence-only and deterministic: `audit()` never *runs* llmlint. (The `main`
-    `--buildout` flag additionally composes and runs the one-time buildout tier —
-    non-deterministic, so opt-in and never part of `audit()`; see run_buildout.)
-  * onebudgetspec budgets are set up, in every repo whatever its recorded
-    composition (budgets are part of the baseline; `compose_repo_plan.py
+    `--buildout` flag additionally composes and runs the one-time buildout tier for
+    the stack `llmlint.yml` names — non-deterministic, so opt-in and never part of
+    `audit()`; see run_buildout.)
+  * onebudgetspec budgets are set up, in every repo whatever its stack
+    (budgets are part of the baseline; `compose_repo_plan.py
     --wiring <repo>` performs the setup step): onebudgetspec is pinned to one
     exact version and recorded in the lockfile; every `budgets.yaml` is reached
     by a target `check` runs — a project's file through a target of its owning
@@ -406,21 +405,6 @@ CARGO_BUILD_KEYS = (
     CargoBuildKey(("build", "target-dir"), "target"),
     CargoBuildKey(("profile", "dev", "debug"), 1),
 )
-
-# An AGENTS.md heading that records how the repo was built up from the skill's
-# reference axes (product shape + language(s) + cross-cutting/intersection
-# references, plus what was excluded and why).
-COMPOSITION_HEADING_RE = re.compile(r"\b(composition|composed|stack)\b", re.IGNORECASE)
-
-# An unfilled `<...>` angle-bracket placeholder left over from a template
-# section (the AGENTS.md template marks fill-in spots with `<like this>`).
-ANGLE_PLACEHOLDER_RE = re.compile(r"<[^>\n]+>")
-
-# Markdown text whose `<...>` is literal rather than a fill-in spot: an inline code
-# span (a path or URL template such as `apps/<app>/`, which may wrap across
-# lines) and an HTML comment. Both are removed before placeholders are sought.
-CODE_SPAN_RE = re.compile(r"(`+)(?:(?!\1)[\s\S])+?\1")
-HTML_COMMENT_RE = re.compile(r"<!--[\s\S]*?-->")
 
 # GitHub renders a default pull-request template from a file named
 # pull_request_template.* (case-insensitive, .md/.txt/extensionless) in the repo
@@ -1369,88 +1353,6 @@ def check_cargo_build_config(repo: Path) -> list[Finding]:
             )
         )
     return findings
-
-
-def find_heading_section(text: str, heading_re: re.Pattern[str]) -> list[str] | None:
-    """Return the body lines under the first markdown heading matching ``heading_re``.
-
-    The body runs from just after the heading to the next heading of the same or
-    higher level (a shallower or equal ``#`` count), exclusive. Returns ``None``
-    if no matching heading is found. Light on purpose: enough to tell a filled-in
-    section from a missing or placeholder one, not a full markdown parser.
-    """
-    lines = text.splitlines()
-    for i, line in enumerate(lines):
-        if line.startswith("#") and heading_re.search(line):
-            level = len(line) - len(line.lstrip("#"))
-            body: list[str] = []
-            for nxt in lines[i + 1 :]:
-                if nxt.startswith("#"):
-                    nxt_level = len(nxt) - len(nxt.lstrip("#"))
-                    if nxt_level <= level:
-                        break
-                body.append(nxt)
-            return body
-    return None
-
-
-def check_composition(repo: Path) -> list[Finding]:
-    """Require AGENTS.md to record how the repo was composed from the references.
-
-    The create-repo skill builds a repo by *composing* component references — one
-    product shape, the language(s), `ci.md` and `project-graph.md` always, and
-    the intersection references when they apply — and writing down what was excluded
-    and why. That deliberate "build up from the pieces" step is the one most
-    often skipped: an agent jumps straight to a justfile and misses the
-    stack-specific gates the references prescribe. This makes the composition an
-    auditable artifact — a filled-in `stack`/`composition` section in AGENTS.md —
-    so the decision is recorded rather than silently omitted. It checks that the
-    section exists and is real (non-empty, no leftover template placeholders); it
-    cannot, stack-agnostically, judge whether the *right* pieces were chosen.
-    """
-    agents = repo / "AGENTS.md"
-    if not agents.is_file():
-        # Absence of AGENTS.md is already reported by check_agents_md; don't
-        # pile on a second, more confusing error for the same root cause.
-        return []
-    body = find_heading_section(
-        agents.read_text(encoding="utf-8"), COMPOSITION_HEADING_RE
-    )
-    if body is None:
-        return [
-            Finding(
-                "ERROR",
-                "AGENTS.md does not record how the repo was composed from the "
-                "skill's reference pieces",
-                "add a '## Stack and composition' section to AGENTS.md naming the "
-                "product shape, the language(s), the references you pulled in "
-                "(ci.md and project-graph.md always; the intersections when they "
-                "apply), and what you excluded and why",
-            )
-        ]
-    content = [line for line in body if line.strip()]
-    if not content:
-        return [
-            Finding(
-                "ERROR",
-                "the AGENTS.md composition section is empty",
-                "fill it with the product shape, language(s), composed references, "
-                "and what you excluded and why",
-            )
-        ]
-    prose = HTML_COMMENT_RE.sub("", CODE_SPAN_RE.sub("", "\n".join(content)))
-    if ANGLE_PLACEHOLDER_RE.search(prose) or any(
-        PLACEHOLDER_RE.search(line) for line in content
-    ):
-        return [
-            Finding(
-                "ERROR",
-                "the AGENTS.md composition section still holds template placeholders",
-                "replace the <...>/TODO placeholders with the real shape, "
-                "language(s), composed references, and exclusions + rationale",
-            )
-        ]
-    return [Finding("OK", "AGENTS.md records the reference composition")]
 
 
 def workflow_files(repo: Path) -> list[Path]:
@@ -2700,8 +2602,8 @@ def check_llmlint_install(repo: Path) -> list[Finding]:
 
 
 # onebudgetspec budgets, part of every repo's baseline: the setup step
-# `compose_repo_plan.py --wiring` performs, verified whatever the recorded
-# composition says. Deterministic: nothing here runs a budget.
+# `compose_repo_plan.py --wiring` performs, verified whatever the
+# repo's stack. Deterministic: nothing here runs a budget.
 
 BUDGETS_FILE = "budgets.yaml"
 # The release's npm packages (the SDK installs the CLI at its own version) and
@@ -3040,7 +2942,7 @@ def check_onebudgetspec(repo: Path) -> list[Finding]:
 
     The setup step of references/tools/onebudgetspec.md, verified deterministically
     — never by running a budget. Budgets are part of the baseline, so a repo is
-    held to it whatever its recorded composition says.
+    held to it whatever its stack.
     """
     problems: list[Finding] = []
     wiring = (
@@ -3245,14 +3147,13 @@ def check_actions_budget_figures(
 # assets (the buildout fragments) to sit next to this script, and the repository's own
 # llmlint at LLMLINT_BIN (its `just setup-llmlint` installs it).
 
-# The composer records the composition in AGENTS.md on a "References composed:"
-# line; the buildout run reads it back to know which fragments apply. Tolerant of
-# the comma form the composer emits and the `+` form used in prose.
-COMPOSED_REFS_RE = re.compile(r"references\s+composed", re.IGNORECASE)
-REFERENCE_TOKEN_RE = re.compile(r"[\w./-]+\.md")
-# A new markdown list item (up to 3 leading spaces, a bullet, a space) — where a
-# wrapped "References composed" bullet ends.
-LIST_ITEM_RE = re.compile(r"^\s{0,3}[-*+]\s")
+# A plugin entry naming one composed reference: its rule fragment, as the hosted URL the
+# composer pins by `@version` or as a local path in a repo that carries the fragments.
+REFERENCE_FRAGMENT_RE = re.compile(
+    r"(?:^|/)assets/llmlint/([\w-]+(?:/[\w-]+)?)\.llmlint\.yml(?:@[\w.]+)?$"
+)
+# The references composed into every plan, so checked whatever the config names.
+ALWAYS_COMPOSED = ("base", "project-graph")
 
 # llmlint exit codes (the `lint-llm-diff` recipe surfaces these too): 0 clean,
 # 1 violations, 2 config/harness error; 127 is our sentinel for "binary not found".
@@ -3286,32 +3187,22 @@ class LlmlintRunner(Protocol):
     def __call__(self, config_paths: list[Path], repo: Path) -> LlmlintResult: ...
 
 
-def parse_composed_references(agents_text: str) -> list[str]:
-    """Return the reference relpaths recorded on the AGENTS.md composition line.
+def composed_references(plugins: list[str]) -> list[str]:
+    """The create-repo references an llmlint config's ``plugins`` entries name.
 
-    Reads the ``References composed:`` bullet — one the composer emits on a single
-    line (``base.md, shapes/cli.md, languages/python.md, ci.md``) or a hand-written
-    one wrapped across several lines — and extracts each ``*.md`` token,
-    separator-agnostic (comma or ``+``). Collection follows the wrapped bullet's
-    continuation lines (indented, non-blank) until a blank line, a new list item,
-    or a heading, so a reference on the second physical line is not lost. Stray
-    ``*.md`` prose tokens are harmless: only tokens with a real buildout fragment
-    survive the later mapping. De-duplicated, order preserved. Empty if no such
-    bullet.
+    ``shapes/cli`` for ``.../assets/llmlint/shapes/cli.llmlint.yml@1``: each reference
+    has an ongoing fragment at the matching path, except the intersections, which have
+    none. So those are derived as the composer derives them, ``<language>-<shape>``
+    for every pair named; the caller keeps the ones that exist. De-duplicated, in order.
+    tests/test_buildout_stack.py holds this to what the composer picks for every stack.
     """
-    lines = agents_text.splitlines()
-    for i, line in enumerate(lines):
-        match = COMPOSED_REFS_RE.search(line)
-        if not match:
-            continue
-        tokens = REFERENCE_TOKEN_RE.findall(line[match.end() :])
-        for nxt in lines[i + 1 :]:
-            if not nxt.strip() or LIST_ITEM_RE.match(nxt) or nxt.startswith("#"):
-                break
-            tokens += REFERENCE_TOKEN_RE.findall(nxt)
-        seen: set[str] = set()
-        return [t for t in tokens if not (t in seen or seen.add(t))]
-    return []
+    named = [m.group(1) for p in plugins if (m := REFERENCE_FRAGMENT_RE.search(p))]
+    shapes = [r.removeprefix("shapes/") for r in named if r.startswith("shapes/")]
+    languages = [
+        r.removeprefix("languages/") for r in named if r.startswith("languages/")
+    ]
+    pairs = [f"intersections/{lang}-{shape}" for shape in shapes for lang in languages]
+    return list(dict.fromkeys(named + pairs))
 
 
 def _llmlint_argv(binary: Path, config_paths: list[Path]) -> list[str]:
@@ -3411,8 +3302,9 @@ def _buildout_findings(rc: int, out: str, err: str, n: int) -> list[Finding]:
             # A concrete next action first; the raw llmlint stderr is appended as
             # context, never used as the whole fix.
             fix = (
-                f"confirm the harness is authenticated (`{LLMLINT_BIN} doctor`) and the "
-                "composition in AGENTS.md is valid, then re-run"
+                f"confirm the harness is authenticated (`{LLMLINT_BIN} doctor`) and "
+                f"`{LLMLINT_BIN} validate` accepts the repository's llmlint.yml, then "
+                "re-run"
             )
             detail = _trim(err or out)
             return [
@@ -3439,8 +3331,8 @@ def run_buildout(
 ) -> list[Finding]:
     """Compose the buildout config for this repo's stack and run llmlint against it.
 
-    Reads the composition from AGENTS.md, maps each reference to its buildout
-    fragment (the ones that have one), writes a throwaway config wiring those
+    Reads the stack from the fragments the repo's llmlint.yml names, maps each
+    reference to its buildout fragment (the ones that have one), writes a throwaway config wiring those
     fragments in as local plugins, runs ``llmlint`` over the repo, and maps the
     exit code to a Finding. The repo's committed (ongoing) config is passed
     alongside the temp one — see the comment at the call site. The temp config
@@ -3460,50 +3352,29 @@ def run_buildout(
             )
         ]
 
-    agents = repo / "AGENTS.md"
+    ongoing = find_llmlint_config(repo)
     refs = (
-        parse_composed_references(agents.read_text(encoding="utf-8"))
-        if agents.is_file()
+        composed_references(llmlint_plugins(ongoing.read_text(encoding="utf-8")))
+        if ongoing
         else []
     )
     if not refs:
         return [
             Finding(
                 "ERROR",
-                "cannot determine the stack for the buildout run (no 'References "
-                "composed' line in AGENTS.md)",
-                "record the composition in AGENTS.md (the composer writes a "
-                "'References composed:' line) so the buildout tier knows which "
-                "fragments apply",
+                "cannot determine the stack for the buildout run (no create-repo rule "
+                "fragment among the `plugins` of llmlint.yml)",
+                "compose llmlint.yml for the repo's shape and language(s): "
+                "`compose_repo_plan.py --shape <shape> --language <language> "
+                "--llmlint-config llmlint.yml`",
             )
         ]
 
-    # base.md (the universal invariants) and project-graph.md (the mandatory
-    # project graph) are composed into every plan, so their buildout tiers run
-    # whatever the recorded composition line happens to spell out.
-    for always in ("project-graph.md", "base.md"):
-        if always not in refs:
-            refs = [always, *refs]
-
-    # Map each recorded reference token to its buildout fragment, validating that
-    # the token stays *inside* the buildout tree. AGENTS.md is in-repo, but the
-    # token pattern admits `.`/`/`, so a stray or hostile `../…` token must not
-    # escape buildout/ and pull an arbitrary file in as a plugin.
-    buildout_root = buildout_dir.resolve()
-    fragments: list[Path] = []
-    seen: set[str] = set()
-    for ref in refs:
-        stem = ref[:-3] if ref.endswith(".md") else ref
-        if stem in seen:
-            continue
-        frag = (buildout_dir / f"{stem}.llmlint.yml").resolve()
-        if not frag.is_relative_to(buildout_root):
-            continue  # token escaped the buildout tree — ignore it
-        if frag.is_file():
-            seen.add(stem)
-            fragments.append(frag)
-    if not fragments:
-        return [Finding("OK", "no buildout rules apply to this stack")]
+    fragments = [
+        fragment
+        for ref in dict.fromkeys([*ALWAYS_COMPOSED, *refs])
+        if (fragment := buildout_dir / f"{ref}.llmlint.yml").is_file()
+    ]
 
     # llmlint's preflight validates every inline `llmlint: ignore` directive
     # against the *configured* rule set before any rule runs. Source files
@@ -3516,14 +3387,12 @@ def run_buildout(
     # temp config's defaults, which only fill what the repo leaves unset. The
     # merge also runs the ongoing rules alongside the buildout ones — acceptable:
     # the creation flow requires one full ongoing run anyway (see llmlint.md).
-    ongoing = find_llmlint_config(repo)
-
     fd, tmp_name = tempfile.mkstemp(suffix=".llmlint.yml", prefix="buildout-")
     tmp = Path(tmp_name)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(_render_buildout_config(fragments))
-        rc, out, err = runner([ongoing, tmp] if ongoing else [tmp], repo)
+        rc, out, err = runner([ongoing, tmp], repo)
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -4299,7 +4168,6 @@ def audit(repo: Path) -> list[Finding]:
     findings += check_agents_length(repo)
     findings += check_claude_symlink(repo)
     findings += check_claude_settings(repo)
-    findings += check_composition(repo)
     findings += check_justfile(repo)
     findings += check_project_graph(repo)
     findings += check_e2e(repo)
@@ -4345,7 +4213,13 @@ def _emit(finding: Finding, stream) -> None:
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(
+        description=__doc__.splitlines()[0],
+        epilog="AGENTS.md is for what no tool shows: the constraints, and any optional "
+        "tool left out on purpose with its reason. Neither is checked here. "
+        "llmlint.yml names the stack, `nx show projects` prints the projects and "
+        "`just --list` the recipes.",
+    )
     parser.add_argument(
         "repo", nargs="?", default=".", help="path to the repository (default: .)"
     )
@@ -4353,7 +4227,7 @@ def main(argv: list[str]) -> int:
         "--buildout",
         action="store_true",
         help="ALSO compose and RUN the one-time llmlint buildout tier (structural "
-        "one-time checks) for this repo's stack. Non-deterministic and credentialed "
+        "one-time checks) for the stack llmlint.yml names. Non-deterministic and credentialed "
         "(drives the llmlint harness), so it is opt-in and NOT part of the "
         "deterministic checks; needs the repo's own llmlint (`just setup-llmlint`) "
         "and the skill's assets.",

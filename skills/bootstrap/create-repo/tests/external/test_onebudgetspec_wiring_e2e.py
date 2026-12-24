@@ -403,15 +403,9 @@ def test_the_baseline_checker_reads_the_generated_repo_as_wired(generated):
     # The checker's CLI, run the way a consumer runs it, reads the bun-written
     # bun.lock, the project targets and the composed llmlint.yml as wired. The
     # generated tree is no whole baseline repo, so other sections still report;
-    # none of them is onebudgetspec's until its lint file is dropped. Its
-    # AGENTS.md records no onebudgetspec reference: budgets are baseline, so the
-    # checker holds the repo to them whatever the recorded composition says.
+    # none of them is onebudgetspec's until its lint file is dropped.
     repo, _base = generated
-    (repo.root / "AGENTS.md").write_text(
-        "# AGENTS\n\n## Stack and composition\n\n- **References composed:** "
-        "base.md, ci.md\n",
-        encoding="utf-8",
-    )
+    (repo.root / "AGENTS.md").write_text("# AGENTS\n", encoding="utf-8")
     checker = SKILL_DIR / "scripts" / "check_repo_baseline.py"
 
     def audit() -> str:

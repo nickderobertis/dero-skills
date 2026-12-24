@@ -36,6 +36,72 @@ def run(*args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def composed_references(plan: str) -> list[str]:
+    """The references a plan composes, in order, as its guidance headings name them."""
+    return re.findall(r"^### .+  \(`([\w/-]+\.md)`\)$", plan, re.MULTILINE)
+
+
+def references(kind: str) -> list[str]:
+    return sorted(p.stem for p in (SKILL_DIR / "references" / kind).glob("*.md"))
+
+
+# What earlier releases asked an AGENTS.md to hold, though llmlint.yml, `nx show
+# projects` and `just --list` already do.
+INVENTORY_RE = re.compile(
+    r"stack and composition|references composed:|projects in the graph"
+    r"|record(?:ed|s)? (?:the |this |its )?(?:composition|stack)"
+    r"|(?:stack|composition) recorded",
+    re.IGNORECASE,
+)
+
+
+def assert_asks_for_decisions_only(text: str) -> None:
+    prose = " ".join(text.split())
+    assert INVENTORY_RE.search(prose) is None, INVENTORY_RE.search(prose)
+    assert re.search(
+        r"(?:constraints no tool|no tool shows[:—, ]+the constraints)", prose
+    )
+    assert re.search(
+        r"left out on purpose[^.]*reason|reason[^.]*left out on purpose", prose
+    )
+
+
+@pytest.mark.parametrize("shape", references("shapes"))
+def test_every_plan_asks_agents_md_for_decisions_and_no_inventory(shape):
+    for language in references("languages"):
+        result = run("--shape", shape, "--language", language, "--releasing")
+        assert result.returncode == 0, result.stderr
+        # The plan itself names the stack, so nothing needs copying out of it.
+        assert f"# Repo creation plan: {shape} + {language}" in result.stdout
+        assert f"shapes/{shape}.md" in composed_references(result.stdout)
+        assert_asks_for_decisions_only(result.stdout)
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        "SKILL.md",
+        "references/base.md",
+        "references/llmlint.md",
+        "references/shapes/skills-repo.md",
+        "references/tools/onebudgetspec.md",
+    ],
+)
+def test_the_skills_guidance_asks_for_decisions_and_no_inventory(document):
+    assert_asks_for_decisions_only((SKILL_DIR / document).read_text(encoding="utf-8"))
+
+
+def test_the_baseline_checkers_help_asks_for_decisions_and_no_inventory():
+    checker = SKILL_DIR / "scripts" / "check_repo_baseline.py"
+    shown = subprocess.run(
+        ["uv", "run", "--script", str(checker), "--help"],
+        capture_output=True,
+        text=True,
+    )
+    assert shown.returncode == 0, shown.stderr
+    assert_asks_for_decisions_only(shown.stdout)
+
+
 # --- e2e: the happy path ---------------------------------------------------
 
 
@@ -86,12 +152,18 @@ def test_cli_python_composes_guidance_and_checklist():
     assert "just check` passes locally" in doc
     assert "check_repo_baseline.py" in doc
 
-    # The composition block records exactly what was composed (llmlint.md is
-    # always pulled in on top of ci.md, like ci.md itself).
-    assert (
-        "**References composed:** base.md, project-graph.md, shapes/cli.md, "
-        "languages/python.md, intersections/python-cli.md, ci.md, llmlint.md" in doc
-    )
+    # Exactly this was composed (llmlint.md is always pulled in on top of ci.md,
+    # like ci.md itself).
+    assert composed_references(doc) == [
+        "base.md",
+        "project-graph.md",
+        "shapes/cli.md",
+        "languages/python.md",
+        "intersections/python-cli.md",
+        "ci.md",
+        "llmlint.md",
+        "tools/onebudgetspec.md",
+    ]
 
 
 def test_guidance_does_not_duplicate_verification_sections():
@@ -154,8 +226,7 @@ def test_releasing_flag_pulls_reference():
 
 def test_project_graph_composes_for_a_single_deliverable_stack():
     doc = run("--shape", "library", "--language", "python").stdout
-    composed = next(line for line in doc.splitlines() if "References composed" in line)
-    assert "base.md, project-graph.md," in composed
+    assert composed_references(doc)[:2] == ["base.md", "project-graph.md"]
     assert (
         "### Cross-cutting: Project graph & Nx orchestration  (`project-graph.md`)"
         in doc
@@ -207,11 +278,9 @@ def test_monorepo_mixed_with_another_unknown_flag_reports_both_fixes():
 
 def test_releasing_omitted_by_default():
     # Guard against composition, not stray prose: ci.md's body mentions
-    # releasing.md, so check the composed-references line and section headings.
+    # releasing.md, so check the section headings.
     doc = run("--shape", "library", "--language", "python").stdout
-    composed = next(line for line in doc.splitlines() if "References composed" in line)
-    assert "releasing.md" not in composed
-    assert "(`releasing.md`)" not in doc
+    assert "releasing.md" not in composed_references(doc)
 
 
 def test_react_pulls_webapp_and_assumes_typescript():
@@ -247,11 +316,14 @@ def test_nextjs_pulls_react_webapp_and_assumes_typescript():
         < doc.index("shapes/react.md")
         < doc.index("shapes/nextjs.md")
     )
-    # The composition line records the full chain in order.
-    assert (
-        "base.md, project-graph.md, shapes/web-app.md, shapes/react.md, "
-        "shapes/nextjs.md, languages/typescript.md" in doc
-    )
+    assert composed_references(doc)[:6] == [
+        "base.md",
+        "project-graph.md",
+        "shapes/web-app.md",
+        "shapes/react.md",
+        "shapes/nextjs.md",
+        "languages/typescript.md",
+    ]
 
 
 def test_nextjs_auto_adds_typescript_when_missing():
@@ -259,7 +331,6 @@ def test_nextjs_auto_adds_typescript_when_missing():
     assert result.returncode == 0
     assert "languages/typescript.md" in result.stdout
     assert "assumes TypeScript" in result.stderr
-    # The resolved language list shows up in the title and composition block.
     assert "nextjs + bash, typescript" in result.stdout
 
 
@@ -800,9 +871,11 @@ def test_a_composed_repository_receives_the_gh_session_bus_convention(tmp_path):
 
     agents = (repo / "AGENTS.md").read_text(encoding="utf-8")
     section = agents[agents.index("## Tests are context engineering") :]
-    assert "`DBUS_SESSION_BUS_ADDRESS=disabled:`" in section
+    # AGENTS.md says when to read the convention; the section it links states it.
+    assert "drives the real `gh`" in section
     assert "references/ci.md#tests-that-drive-the-real-gh" in section
-    assert "## Tests that drive the real `gh`" in plan.stdout
+    convention = plan.stdout.split("## Tests that drive the real `gh`", 1)[1]
+    assert "`DBUS_SESSION_BUS_ADDRESS=disabled:`" in convention.split("\n## ", 1)[0]
 
     pinned = re.search(
         r"/assets/llmlint/base\.llmlint\.yml@(\d+)\b",

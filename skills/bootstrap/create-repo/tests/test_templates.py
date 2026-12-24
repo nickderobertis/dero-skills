@@ -14,6 +14,7 @@ the real baseline checker.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -32,16 +33,20 @@ def agents_template() -> str:
     return (ASSETS / "AGENTS.md.template").read_text(encoding="utf-8")
 
 
-def test_the_agents_template_records_the_graph_and_the_staged_gate(agents_template):
-    section = agents_section(agents_template, "## Stack and composition")
-    # The composition the composer prints, and the graph it always composes.
-    assert "References composed" in section
-    assert "project-graph.md" in section
-    assert "project graph" in section
-    # The command surface teaches both tiers of the staged gate.
+def test_the_agents_template_teaches_the_staged_gate_and_lists_nothing(agents_template):
     surface = agents_section(agents_template, "## Command surface")
+    assert "`just --list`" in surface and "`nx show projects`" in surface
+    assert "References composed" not in agents_template
+    assert "Projects in the graph" not in agents_template
+    listed = [
+        line for line in surface.splitlines() if re.match(r"- `just [\w -]+` —", line)
+    ]
+    assert listed == []
     assert "`just check all`" in surface
     assert "affected tier" in surface and "broader tier" in surface
+    assert "each with its reason" in agents_section(
+        agents_template, "## Excluded on purpose"
+    )
 
 
 # GitHub runs the workflow, so it is read as the text GitHub parses — the jobs,

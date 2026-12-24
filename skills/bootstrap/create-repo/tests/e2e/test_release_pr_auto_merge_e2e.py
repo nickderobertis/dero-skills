@@ -104,7 +104,7 @@ def release_repo(
     justfile: str = FULL_JUSTFILE,
 ) -> Path:
     root.mkdir()
-    repo = make_repo(root, composition=agents, justfile=justfile)
+    repo = make_repo(root, agents=agents, justfile=justfile)
     (repo / ".github" / "workflows" / "release-plz.yml").write_text(
         workflow(*steps), encoding="utf-8"
     )

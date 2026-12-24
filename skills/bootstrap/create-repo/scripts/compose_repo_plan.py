@@ -365,26 +365,6 @@ def render_plan(
     out.append("> steps are a checklist item assumed rather than confirmed.")
     out.append("")
 
-    # The composition block to paste into AGENTS.md — satisfies the
-    # composition-recorded invariant the baseline checker enforces.
-    out.append("## Record this composition in AGENTS.md")
-    out.append("")
-    out.append(
-        'Fill in the exclusions and paste into the "Stack and composition" '
-        "section of AGENTS.md:"
-    )
-    out.append("")
-    out.append(f"- **Product shape:** {shape}")
-    out.append(f"- **Language(s):** {lang_label}")
-    composed = ", ".join(r.relpath for r in refs)
-    out.append(f"- **References composed:** {composed}")
-    out.append(
-        "- **Excluded, and why:** <optional tooling/layout that did not fit — "
-        "each with a one-line rationale. The non-negotiable invariants (strict "
-        "gate, real e2e, CI that proves the artifact) are never excluded.>"
-    )
-    out.append("")
-
     out.append("## Guidance")
     out.append("")
     for ref in refs:
@@ -424,7 +404,7 @@ def render_plan(
     out.append(
         "- [ ] llmlint (buildout) passes once: run "
         "`check_repo_baseline.py /path/to/repo --buildout` (composes and runs the "
-        "buildout tier for the recorded stack, then cleans up), or by hand via "
+        "buildout tier for the stack `llmlint.yml` names, then cleans up), or by hand via "
         "`--llmlint-buildout-config` + `.tools/llmlint/bin/llmlint -c ...`, then "
         "delete — do not commit."
     )

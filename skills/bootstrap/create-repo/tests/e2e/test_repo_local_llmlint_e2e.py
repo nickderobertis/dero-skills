@@ -41,6 +41,8 @@ PUBLISHED_FRAGMENT_RE = re.compile(
     r'"https://raw\.githubusercontent\.com/nickderobertis/dero-skills/main/'
     r'skills/bootstrap/create-repo/assets/llmlint/(\S+?)@1"'
 )
+# Where the copy sits: a path ending the way a local entry names a reference.
+LOCAL_FRAGMENTS = "vendor/assets/llmlint"
 # One more rule, which every Markdown file the branch changes is judged against.
 # The scripts --ci-cd copies in name two rules only dero-skills' own config defines in
 # their suppressions, so the composed config would refuse them; they are excluded here
@@ -99,10 +101,10 @@ def compose_repository(root: Path) -> Path:
         text=True,
     )
     assert composed.returncode == 0, composed.stderr
-    shutil.copytree(FRAGMENTS, repo / "llmlint-rules")
+    shutil.copytree(FRAGMENTS, repo / LOCAL_FRAGMENTS)
     config = repo / "llmlint.yml"
     localized, pins = PUBLISHED_FRAGMENT_RE.subn(
-        r'"llmlint-rules/\1"', config.read_text(encoding="utf-8")
+        rf'"{LOCAL_FRAGMENTS}/\1"', config.read_text(encoding="utf-8")
     )
     assert pins, localized
     exclude = '  exclude:\n    - "**/.git/**"\n'

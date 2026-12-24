@@ -649,12 +649,12 @@ def test_coverage_satisfied_by_agents_md_note(tmp_path):
         + "\n## Excluded\n\nNo coverage gate: this is a tiny stdlib-only repo.\n"
     )
     findings = crb.audit(
-        make_repo(tmp_path, justfile=NO_COVERAGE_JUSTFILE, composition=agents)
+        make_repo(tmp_path, justfile=NO_COVERAGE_JUSTFILE, agents=agents)
     )
     assert not any("coverage signal" in m for m in levels(findings, "ERROR"))
 
 
-# llmlint: ignore[comments_earn_their_place] this module groups its tests behind section banners (`# --- coverage ---`, `# --- composition ---`); without this one the typed-packaging tests read as part of the coverage section above, so it names a boundary rather than decorating one.
+# llmlint: ignore[comments_earn_their_place] this module groups its tests behind section banners (`# --- coverage ---`, `# --- parse_just_recipes ---`); without this one the typed-packaging tests read as part of the coverage section above, so it names a boundary rather than decorating one.
 # --- typed packaging (PEP 561) ---------------------------------------------
 
 
@@ -1215,44 +1215,6 @@ def test_cargo_build_config_literals_match_the_reference_contract():
         assert "worktree" in statement and "release" in statement, statement
 
 
-# --- composition -----------------------------------------------------------
-
-
-def test_missing_composition_section_is_error(tmp_path):
-    # AGENTS.md exists but never records how the repo was composed.
-    findings = crb.audit(make_repo(tmp_path, composition=False))
-    assert crb.has_errors(findings)
-    assert any("composed" in m for m in levels(findings, "ERROR"))
-
-
-def test_placeholder_composition_section_is_error(tmp_path):
-    # The section was copied from the template but never filled in.
-    agents = (
-        "# AGENTS\n\n## Stack and composition\n\n"
-        "- Product shape: <cli / web-app / library>\n"
-    )
-    findings = crb.audit(make_repo(tmp_path, composition=agents))
-    assert crb.has_errors(findings)
-    assert any("placeholder" in m for m in levels(findings, "ERROR"))
-
-
-def test_empty_composition_section_is_error(tmp_path):
-    # A heading with no body beneath it does not record anything.
-    agents = "# AGENTS\n\n## Stack and composition\n\n## Next thing\n\nbody\n"
-    findings = crb.audit(make_repo(tmp_path, composition=agents))
-    assert crb.has_errors(findings)
-    assert any("empty" in m for m in levels(findings, "ERROR"))
-
-
-def test_composition_satisfied_by_stack_heading(tmp_path):
-    # Any filled heading naming the stack/composition counts; "## Tech stack" too.
-    agents = "# AGENTS\n\n## Tech stack\n\nA Rust CLI: shapes/cli.md + languages/rust.md + ci.md.\n"
-    findings = crb.audit(make_repo(tmp_path, composition=agents))
-    assert not any(
-        "composed" in m or "composition" in m for m in levels(findings, "ERROR")
-    )
-
-
 def test_every_error_carries_a_suggested_fix(tmp_path):
     # A repo that fails every invariant: each ERROR must include an actionable fix.
     repo = make_repo(
@@ -1622,11 +1584,11 @@ def test_terse_agents_md_emits_no_length_warning(tmp_path):
 
 
 def test_overlong_agents_md_warns_but_does_not_error(tmp_path):
-    # A bloated-but-valid AGENTS.md: it still records the composition, so the
-    # length check is an advisory WARN, never an ERROR.
+    # A bloated-but-valid AGENTS.md: the length check is an advisory WARN, never
+    # an ERROR.
     padding = "\n".join(f"- durable note {i}" for i in range(crb.AGENTS_MD_MAX_LINES))
     agents = CONFORMANT_AGENTS + "\n## Notes\n\n" + padding + "\n"
-    findings = crb.audit(make_repo(tmp_path, composition=agents))
+    findings = crb.audit(make_repo(tmp_path, agents=agents))
     assert not crb.has_errors(findings), levels(findings, "ERROR")
     assert any("keep it terse" in m for m in levels(findings, "WARN"))
 
@@ -1656,43 +1618,36 @@ def test_main_returns_two_on_missing_directory(tmp_path):
 # --- buildout llmlint run (--buildout, opt-in / non-deterministic) ----------
 
 
-def test_parse_composed_references_handles_comma_and_plus():
-    assert crb.parse_composed_references(
-        "- **References composed:** base.md, shapes/cli.md, ci.md"
-    ) == ["base.md", "shapes/cli.md", "ci.md"]
-    assert crb.parse_composed_references(
-        "- References composed: shapes/cli.md + languages/python.md + ci.md"
-    ) == ["shapes/cli.md", "languages/python.md", "ci.md"]
-    assert crb.parse_composed_references("no composition line here") == []
+HOSTED = "https://raw.githubusercontent.com/o/r/main/skills/create-repo/assets/llmlint"
 
 
-def test_parse_composed_references_follows_a_wrapped_bullet():
-    # A hand-written AGENTS.md wraps the bullet across physical lines; references
-    # on the continuation line must not be lost (regression: ci.md/monorepo.md).
-    agents = (
-        "- **References composed:** `shapes/skills-repo.md` + `languages/python.md` +\n"
-        "  `ci.md`, with Nx from `monorepo.md` as an optional accelerator\n"
-        "  (the gate runs on uv alone).\n"
-        "- **Excluded, and why:** ty and coverage.\n"
-    )
-    refs = crb.parse_composed_references(agents)
-    assert refs == [
-        "shapes/skills-repo.md",
-        "languages/python.md",
-        "ci.md",
-        "monorepo.md",
-    ]
+def llmlint_naming(*references: str) -> str:
+    """An llmlint.yml whose plugins name ``references`` as the composer pins them."""
+    entries = "".join(f'  - "{HOSTED}/{ref}.llmlint.yml@1"\n' for ref in references)
+    return "plugins:\n" + entries
+
+
+def test_composed_references_reads_hosted_and_local_entries_and_no_others():
+    assert crb.composed_references(
+        [
+            "https://example.com/assets/config_lint.yml@1",
+            f"{HOSTED}/base.llmlint.yml@1",
+            f"{HOSTED}/shapes/cli.llmlint.yml@1.4.2",
+            "skills/x/assets/llmlint/languages/bash.llmlint.yml",
+            "assets/llmlint/languages/bash.llmlint.yml",
+            "rules/languages/python.llmlint.yml",
+            "assets/llmlint/../../etc/evil.llmlint.yml",
+        ]
+    ) == ["base", "shapes/cli", "languages/bash", "intersections/bash-cli"]
+    assert crb.composed_references([]) == []
 
 
 def _buildout_repo(tmp_path) -> Path:
-    """A conformant repo whose AGENTS.md records a stack with buildout fragments."""
+    """A conformant repo whose llmlint.yml names a stack with buildout fragments."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     return make_repo(
         tmp_path,
-        composition=(
-            "# AGENTS\n\n## Stack and composition\n\n"
-            "- References composed: base.md, shapes/cli.md, languages/python.md, ci.md\n"
-        ),
+        llmlint=llmlint_naming("base", "shapes/cli", "languages/python", "ci"),
     )
 
 
@@ -1718,11 +1673,7 @@ def test_run_buildout_wires_local_fragments_and_passes(tmp_path):
 def test_run_buildout_wires_terraform_language_fragment(tmp_path):
     repo = make_repo(
         tmp_path,
-        composition=(
-            "# AGENTS\n\n## Stack and composition\n\n"
-            "- References composed: base.md, shapes/library.md, "
-            "languages/terraform.md, ci.md\n"
-        ),
+        llmlint=llmlint_naming("base", "shapes/library", "languages/terraform", "ci"),
     )
     seen = {}
 
@@ -1737,14 +1688,11 @@ def test_run_buildout_wires_terraform_language_fragment(tmp_path):
 
 def test_run_buildout_always_wires_the_project_graph_fragment(tmp_path):
     # The project graph is mandatory in every repo, so its one-time structural
-    # checks must run whatever stack the AGENTS.md composition line records —
-    # including one written before the reference existed.
+    # checks must run whatever stack llmlint.yml names — including one composed
+    # before the reference existed. The same holds for the always-applied base tier.
     repo = make_repo(
         tmp_path,
-        composition=(
-            "# AGENTS\n\n## Stack and composition\n\n"
-            "- References composed: shapes/cli.md, languages/rust.md\n"
-        ),
+        llmlint=llmlint_naming("shapes/cli", "languages/rust"),
     )
     seen = {}
 
@@ -1755,19 +1703,14 @@ def test_run_buildout_always_wires_the_project_graph_fragment(tmp_path):
     findings = crb.run_buildout(repo, SKILL_DIR, llmlint_runner=fake)
     assert not crb.has_errors(findings), levels(findings, "ERROR")
     assert "buildout/project-graph.llmlint.yml" in seen["cfg"]
-    # ...alongside the always-applied base tier and the recorded stack's own.
     assert "buildout/base.llmlint.yml" in seen["cfg"]
     assert "buildout/languages/rust.llmlint.yml" in seen["cfg"]
 
 
-def test_run_buildout_does_not_duplicate_a_recorded_project_graph(tmp_path):
-    # A composition that already names it must not wire the fragment in twice.
+def test_run_buildout_does_not_duplicate_a_named_project_graph(tmp_path):
     repo = make_repo(
         tmp_path,
-        composition=(
-            "# AGENTS\n\n## Stack and composition\n\n"
-            "- References composed: base.md, project-graph.md, shapes/cli.md, ci.md\n"
-        ),
+        llmlint=llmlint_naming("base", "project-graph", "shapes/cli", "ci"),
     )
     seen = {}
 
@@ -1814,69 +1757,6 @@ def test_the_buildout_runs_every_config_in_order_then_its_judge_ceiling(tmp_path
     ]
 
 
-def test_run_buildout_without_committed_config_runs_the_temp_one_alone(tmp_path):
-    # A repo whose ongoing config isn't composed yet still gets the buildout run.
-    seen = {}
-    repo = make_repo(
-        tmp_path,
-        llmlint=False,
-        composition=(
-            "# AGENTS\n\n## Stack and composition\n\n"
-            "- References composed: base.md, shapes/cli.md\n"
-        ),
-    )
-
-    def fake(cfgs, repo_):
-        seen["cfgs"] = [Path(c) for c in cfgs]
-        return (0, "", "")
-
-    crb.run_buildout(repo, SKILL_DIR, llmlint_runner=fake)
-    assert len(seen["cfgs"]) == 1
-    assert seen["cfgs"][0].name.startswith("buildout-")
-
-
-def test_run_buildout_always_includes_base_even_when_omitted(tmp_path):
-    # base.md is always-applied; its buildout runs even if the composition line
-    # (hand-written here) never names it.
-    seen = {}
-    repo = make_repo(
-        tmp_path,
-        composition=(
-            "# AGENTS\n\n## Stack and composition\n\n"
-            "- References composed: shapes/cli.md, languages/python.md, ci.md\n"
-        ),
-    )
-
-    def fake(cfgs, repo_):
-        seen["cfg"] = Path(cfgs[-1]).read_text(encoding="utf-8")
-        return (0, "", "")
-
-    crb.run_buildout(repo, SKILL_DIR, llmlint_runner=fake)
-    assert "buildout/base.llmlint.yml" in seen["cfg"]
-
-
-def test_run_buildout_ignores_path_escaping_tokens(tmp_path):
-    # A `../`-style token in the composition must not pull a file from outside the
-    # buildout tree into the config; only in-tree fragments are wired in.
-    seen = {}
-    repo = make_repo(
-        tmp_path,
-        composition=(
-            "# AGENTS\n\n## Stack and composition\n\n"
-            "- References composed: base.md, ../../../etc/evil.md, shapes/cli.md\n"
-        ),
-    )
-
-    def fake(cfgs, repo_):
-        seen["cfg"] = Path(cfgs[-1]).read_text(encoding="utf-8")
-        return (0, "", "")
-
-    crb.run_buildout(repo, SKILL_DIR, llmlint_runner=fake)
-    assert "etc/evil" not in seen["cfg"]
-    assert "../" not in seen["cfg"]
-    assert "buildout/base.llmlint.yml" in seen["cfg"]
-
-
 def test_run_buildout_removes_the_temp_config(tmp_path):
     captured = {}
 
@@ -1916,8 +1796,9 @@ def test_run_buildout_harness_error_is_error(tmp_path):
     assert any("could not run" in m for m in levels(findings, "ERROR"))
 
 
-def test_run_buildout_without_composition_line_is_error(tmp_path):
-    repo = make_repo(tmp_path, composition="# AGENTS\n\n## Stack\n\nnothing composed\n")
+@pytest.mark.parametrize("llmlint", [False, "plugins:\n  - ./rules.yml\n"])
+def test_run_buildout_without_a_named_stack_is_error(tmp_path, llmlint):
+    repo = make_repo(tmp_path, llmlint=llmlint)
     findings = crb.run_buildout(
         repo, SKILL_DIR, llmlint_runner=lambda c, r: (0, "", "")
     )

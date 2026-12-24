@@ -38,7 +38,6 @@ everything they already check, and reach for llmlint only for the judgment calls
   against a config that can't pass. Pass `--diff-base origin/main` to scope the
   version-bump check to the branch's changes. Follow [CI push-hook policy](ci.md#push-hooks)
   when configuring local hooks.
-  <!-- llmlint: ignore[no_redundant_instruction_pointers] This link identifies the single authoritative push-hook policy required for derived guidance; copying the rule here would create a second source. -->
 - **Config is composed, not hand-written.** The composer
   ([`scripts/compose_repo_plan.py`](../scripts/compose_repo_plan.py)) emits the
   repo's `llmlint.yml` for your stack with `--llmlint-config`, wiring a standard
@@ -99,11 +98,13 @@ everything they already check, and reach for llmlint only for the judgment calls
   the buildout config **once** during creation, resolve findings, then **delete it
   — do not commit it**. Only the ongoing config stays and becomes the PR check. The easiest way to
   run it is `check_repo_baseline.py --buildout`, which composes the buildout config
-  for the stack recorded in `AGENTS.md`, runs `llmlint`, and cleans up the temp
-  config — so the compose/run/delete cycle isn't a manual dance to forget. It merges
+  for the stack the fragments in `llmlint.yml` name, runs `llmlint`, and cleans up the
+  temp config — so the compose/run/delete cycle isn't a manual dance to forget. It merges
   the committed ongoing config in alongside (llmlint preflight-validates inline
   ignore directives against the *configured* rules, so run in isolation the buildout
-  config would hard-error on directives naming ongoing rules).
+  config would hard-error on directives naming ongoing rules). `llmlint.yml` is the one
+  record of the stack: `AGENTS.md` lists no references, and keeps the constraints no
+  tool shows and the reason for any optional tool left out on purpose.
 - **Rules are judge-level and scoped.** Each rule is a positive invariant judged
   `true` (holds) / `false` (a violation), scoped deterministically with `files`
   globs. Add a `relevance` clause whenever a file can match the globs but still
@@ -225,7 +226,7 @@ recipe for an existing repository.
   enforces its presence, so auto-merge cannot land a PR past a red llmlint run.
 - [ ] **Buildout run once.** The buildout tier was run once during creation and
   its findings resolved — easiest via `check_repo_baseline.py --buildout` (it
-  composes the buildout config for the recorded stack, runs `llmlint`, and cleans
+  composes the buildout config for the stack `llmlint.yml` names, runs `llmlint`, and cleans
   up), or by hand with `compose_repo_plan.py --llmlint-buildout-config` then
   deleting the file (never commit it).
 - [ ] **Harness reachable.** `llmlint doctor` passes (oneharness + an

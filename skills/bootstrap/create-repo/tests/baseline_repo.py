@@ -137,17 +137,13 @@ High-level behavior change.
 The driver and impact.
 """
 
-# A conformant AGENTS.md: it records the reference composition (a filled-in
-# "Stack and composition" section), which the composition invariant requires.
+# A conformant AGENTS.md: it keeps no record of the stack, which llmlint.yml names.
 CONFORMANT_AGENTS = """\
 # AGENTS
 
-## Stack and composition
+A command-line tool that prints the week's menu.
 
-- Product shape: cli
-- Language(s): python
-- References composed: shapes/cli.md + languages/python.md + ci.md
-- Excluded: none worth noting.
+- Never write to the menu file: the kitchen owns it.
 """
 
 
@@ -155,7 +151,6 @@ def make_repo(
     tmp_path: Path,
     *,
     agents=True,
-    composition=True,
     claude="symlink",
     settings=True,
     justfile=FULL_JUSTFILE,
@@ -174,9 +169,8 @@ def make_repo(
     ``ci`` is True (a gate-running workflow), False (none), or a raw string
     written verbatim to .github/workflows/ci.yml. ``notignored`` is True (the
     conformant suppressions-comment workflow), False (none), or a raw string
-    written verbatim to .github/workflows/notignored.yml. ``composition`` is True (the
-    conformant AGENTS.md with a filled composition section), False (a bare
-    AGENTS.md with no such section), or a raw string written verbatim as
+    written verbatim to .github/workflows/notignored.yml. ``agents`` is True (the
+    conformant AGENTS.md), False (none), or a raw string written verbatim to
     AGENTS.md. ``pr_template`` is True (the conformant .github template), False
     (none), or a raw string written verbatim to .github/pull_request_template.md.
     ``project_graph`` writes the orchestrator's nx.json (the mandatory project
@@ -187,14 +181,9 @@ def make_repo(
     bun.lock, the budgets setup's pin (the rules are adopted by LLMLINT_CONFIG).
     """
     repo = tmp_path
-    if agents:
-        if composition is True:
-            agents_body = CONFORMANT_AGENTS
-        elif composition is False:
-            agents_body = "# AGENTS\n"
-        else:
-            agents_body = composition
-        (repo / "AGENTS.md").write_text(agents_body, encoding="utf-8")
+    if agents is not False:
+        body = agents if isinstance(agents, str) else CONFORMANT_AGENTS
+        (repo / "AGENTS.md").write_text(body, encoding="utf-8")
     if claude == "symlink":
         (repo / "CLAUDE.md").symlink_to("AGENTS.md")
     elif claude == "file":

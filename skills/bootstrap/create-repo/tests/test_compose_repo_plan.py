@@ -433,11 +433,10 @@ def test_every_plan_composes_the_reference_and_adopts_the_lint_file(
     )
     assert result.returncode == 0, result.stderr
     plan = (tmp_path / "plan.md").read_text(encoding="utf-8")
-    [composed] = [
-        line for line in plan.splitlines() if "**References composed:**" in line
-    ]
-    assert composed.endswith(", tools/onebudgetspec.md")
-    assert "### Tool: onebudgetspec (measured budgets)" in plan
+    composed = [line for line in plan.splitlines() if line.endswith(".md`)")]
+    assert composed[-1] == (
+        "### Tool: onebudgetspec (measured budgets)  (`tools/onebudgetspec.md`)"
+    )
     # The recorded invocation is the flags that were passed, and nothing else.
     assert f"`compose_repo_plan.py --shape {shape} --language {language}`" in plan
     llmlint = (tmp_path / "llmlint.yml").read_text(encoding="utf-8")

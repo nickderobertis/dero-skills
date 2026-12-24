@@ -18,8 +18,8 @@ measurement and nothing else.
 
 ## When is a requirement a budget
 
-This section is the one statement of the rule; the generated `AGENTS.md` and
-the `tests_hold_no_nonfunctional_thresholds` and
+This section is the one statement of the rule; the generated `AGENTS.md` links
+it, and the `tests_hold_no_nonfunctional_thresholds` and
 `budgets_track_product_owner_outcomes` lint rules restate it. A number in a
 test falls into one of three cases.
 
@@ -305,8 +305,11 @@ exercised, sharing a support crate for the harness.
 ## The setup step: pinned and wired
 
 Wiring and pinning are a setup step every repo takes, checked deterministically
-by `check_repo_baseline.py` in every repo whatever its recorded composition,
-never a judged rule. `compose_repo_plan.py --wiring REPO_DIR`, which needs no
+by `check_repo_baseline.py` in every repo whatever its stack, never a judged
+rule. The `budgets.yaml` files are the list of budgets, so `AGENTS.md` lists neither
+them nor the recipes and projects that run them. It holds the budget policy, the
+constraints no tool shows, and the reason for any optional tool left out on purpose.
+`compose_repo_plan.py --wiring REPO_DIR`, which needs no
 other flag, performs it:
 
 - pins `@onebudgetspec/cli` exactly in `package.json`, so the next install

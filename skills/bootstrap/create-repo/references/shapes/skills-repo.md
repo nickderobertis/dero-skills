@@ -45,14 +45,14 @@ worked reference implementation (and is where this skill itself lives).
 - **Tooling boundaries.** bun for JavaScript, uv for Python; keep the two
   toolchains cleanly separated. The Nx project graph is mandatory here as in
   every repo: the authoring gate — validate, smoke and test across the
-  skills — runs through it, and the "Stack and composition" section records
-  the projects it is split into. It is authoring and CI tooling only: it must
-  never become a runtime dependency of the bundled scripts (see the
-  runtime-independence invariant), since a consuming repo never runs it.
+  skills — runs through it. `nx show projects` prints the projects, so `AGENTS.md`
+  lists none; it keeps the constraints no tool shows, such as runtime independence,
+  and the reason for any optional tool left out on purpose. Nx is authoring and CI
+  tooling only: it must never become a runtime dependency of the bundled scripts (see
+  the runtime-independence invariant), since a consuming repo never runs it.
 - **Hooks.** Where JS exists, use husky; the pre-commit hook should call
   `just check` and stay quiet on success. Follow [CI push-hook policy](../ci.md#push-hooks)
   for pre-push setup.
-  <!-- llmlint: ignore[no_redundant_instruction_pointers] This link identifies the single authoritative push-hook policy required for derived guidance; copying the rule here would create a second source. -->
 - **Docs.** Root and nested `AGENTS.md`; include `tests/AGENTS.md` when test
   conventions matter; `CLAUDE.md` is a symlink to `AGENTS.md`.
 - **Safety.** Narrow agent allowlist in `.claude/settings.json`; avoid relying on
