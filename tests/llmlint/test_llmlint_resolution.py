@@ -191,8 +191,9 @@ def test_ci_installs_llmlint_only_through_the_installer_and_runs_it_by_recipe():
         "check": {"just bootstrap", "just check"},
         "check-all": {"just bootstrap", "just check all"},
         "llmlint": {
-            "just setup-llmlint",
+            "just bootstrap",
             "just lint-llm-validate --diff-base origin/main",
+            "just llmlint-cases run --affected",
             "just lint-llm-diff origin/main",
         },
     }

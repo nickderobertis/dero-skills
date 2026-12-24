@@ -1,0 +1,12 @@
+{
+  "name": "llmlint-cases",
+  "root": "tests/llmlint-cases",
+  "projectType": "library",
+  "tags": ["type:external", "lang:yaml"],
+  "targets": {
+    "llmlint-cases": {
+      "command": "uv run tests/llmlint-cases/runner/run_cases.py",
+      "inputs": ["default", "llmlintRules"]
+    }
+  }
+}

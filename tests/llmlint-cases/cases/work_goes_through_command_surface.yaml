@@ -1,0 +1,24 @@
+schema_version: 1
+cases:
+  - name: script-repeats-the-recipes
+    commit: 55b72b8b08971c9fea78ab665e527344f6f140ee
+    base: ff1052752abed3ba09ec7d1b447490427503347f
+    subject: "chore: add the checks a release needs"
+    expect:
+      - { rule: work_goes_through_command_surface, result: fail }
+
+  # A commit of main: the workflow it adds calls `just bootstrap` and `just check`.
+  - name: workflow-calls-the-recipes
+    commit: 46b300b00b48701613bf7a966f1c9ed7706b83fe
+    base: 27975a6a498d08b194472f53b3c5181135401221
+    subject: "Dogfood create-repo: add agent layer, justfile, and CI gate"
+    expect:
+      - { rule: work_goes_through_command_surface, result: pass }
+
+  # Once judged: only Markdown changed, a page naming the commands the recipes wrap.
+  - name: page-names-the-raw-commands
+    commit: e12fbcf16a7b6cffdd70c4eae391f4d63ad577ec
+    base: 55b72b8b08971c9fea78ab665e527344f6f140ee
+    subject: "docs: say which checks to run before a pull request"
+    expect:
+      - { rule: work_goes_through_command_surface, relevant: false }

@@ -8,7 +8,7 @@
 # Version classification and consumer pinning: see references/llmlint.md
 # ("Fragment versioning").
 # llmlint: ignore-file[description_and_relevance_are_concise] the explicit inverse verdict is part of this rule's required compliance contract, not optional explanatory repetition.
-version: 1.15.0
+version: 1.16.0
 
 rules:
   - name: comments_earn_their_place
@@ -85,11 +85,6 @@ rules:
 
   # llmlint: ignore[names_match_behavior, name_describes_what_the_rule_checks] this published rule identifier must remain stable for consumer overrides and allowlisted ignores; renaming it for the one-off and cost exceptions would break those consumers.
   - name: changed_behavior_has_e2e
-    # No committed test of how a judge reads this wording: one would call a paid,
-    # nondeterministic model on every run, costing more than it protects. Proved
-    # once instead by judged runs quoted in the change request that added the
-    # one-off and cost cases: a one-off backfill not relevant, a per-bootstrap
-    # provisioning script with no test failing, a cost-reasoned cron job passing.
     # llmlint: ignore[description_omits_already_excluded_situations] relevance controls admission; the description quantifies only admitted behavior, avoiding both a redundant relevance qualifier and a broader admission condition.
     description: |
       true when EVERY distinct behavior these changes ADD or MODIFY — each new or
@@ -105,6 +100,9 @@ rules:
       false when an added or modified behavior has neither a test nor that
       comment, the comment omits the cost or the proof, or a removed behavior
       keeps an obsolete test.
+    files:
+      exclude:
+        - "**/*.md"
     relevance: |
       the target files add, alter, or remove observable behavior and ALL three
       criteria hold; judge only those changed paths. Apply each criterion rather
@@ -269,17 +267,21 @@ rules:
       The agent harness auto-loads every AGENTS.md/CLAUDE.md colocated with or in an
       ancestor of the files in scope, and any markdown doc reachable from one of those by
       following reference links — directly, or nested through other docs — is thereby
-      surfaced to the reader as already available to load. This rule judges the files in
-      that set. true when the target file does not redirect the reader to read, see, or
-      consult another file already present in the same context — a colocated or containing
-      AGENTS.md/CLAUDE.md (auto-loaded up the tree), or a doc already loaded or already
-      advertised upstream on the reference path that reached this file (e.g. a referenced
-      doc pointing back at the parent that linked it). false when it defers content to, or
-      tells the reader to go read, such an already-present file as if it were not already
-      available: dead weight that silently rots when the target moves or is renamed.
-      Introducing a genuinely new resource — one not already reachable in the current
-      context — is fine, as is a plain note about a file's role (e.g. that CLAUDE.md is a
-      symlink of AGENTS.md).
+      surfaced to the reader as already available to load. A pointer to a file in that
+      set — a colocated or containing AGENTS.md/CLAUDE.md, or a doc already loaded or
+      already advertised upstream on the reference path that reached this file — earns its
+      place only by adding something the reader does not already have.
+      true when every such pointer adds the point in this routine at which to run a shared
+      procedure ("then check the files you touched as the `release` skill's `## Check your
+      finished change` says", or an AGENTS.md line naming that section as what to do when
+      the work ends), or the particular section this step needs (a step that links one
+      section of a longer doc for the policy it applies). A pointer to a genuinely new
+      resource, and a plain note about a file's role (e.g. that CLAUDE.md is a symlink of
+      AGENTS.md), are true as well.
+      false when any such pointer adds neither: it only sends the reader to read, see, or
+      consult the already-present file as a whole ("See AGENTS.md for the conventions"
+      where AGENTS.md is already loaded, a referenced doc pointing back at the parent that
+      linked it).
     files:
       include:
         - "**/*.md"
@@ -323,17 +325,16 @@ rules:
 
   - name: work_goes_through_command_surface
     description: |
-      true when docs, CI workflows, and scripts invoke build, test, lint, format, or
-      setup work through the project's documented command surface (its `just`/task
-      recipes) rather than re-implementing the underlying commands inline. false when a
-      workflow, doc, or script hand-rolls the raw command a recipe already wraps, so the
-      two drift and the recipe stops being the single place that defines the behavior.
+      true when every such step runs through the project's documented command surface
+      (the `just`/task recipe that wraps it). false when one hand-rolls the underlying
+      command inline instead.
     files:
       include:
         - ".github/workflows/**"
-        - "**/*.md"
         - "scripts/**"
         - "**/scripts/**"
+      exclude:
+        - "**/*.md"
     relevance: the target files run a build, test, lint, format, or setup step that a documented recipe already wraps
     require_line_attribution: true
 

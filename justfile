@@ -187,6 +187,14 @@ lint-llm-diff base="origin/main" *args:
     @[ -x {{quote(llmlint)}} ] || { echo "llmlint not installed at .tools/llmlint/bin/llmlint — run 'just setup-llmlint'"; exit 1; }
     {{quote(llmlint)}} --diff --diff-base "{{ if base =~ '^[A-Za-z0-9._/-]+$' { base } else { error("--diff-base must be a plain git ref or SHA — letters, digits and . _ / - only; got: " + base) } }}" {{args}}
 
+# Rule cases: what each rule must say about a registered commit (docs/llmlint.md,
+# "Cases for the shared rules"). `just llmlint-cases check` validates them with no
+# model call; `just llmlint-cases run` judges them, so it is NOT part of `just check`.
+# Case names or globs narrow either. `--affected` alone, as CI passes it, does nothing
+# unless the change since the merge base reaches a rule, a case or a tool pin.
+llmlint-cases command *args:
+    bunx nx {{ if args == "--affected" { "affected --base=" + base + " -t llmlint-cases --" } else { "run llmlint-cases:llmlint-cases" } }} {{ if command =~ '^(check|run)$' { command } else { error("unknown command '" + command + "' — use 'check' or 'run'") } }} {{ if args == "--affected" { "" } else if args =~ '^[A-Za-z0-9._/:=,@*?+ -]*$' { args } else { error("llmlint-cases takes case names, globs and plain flags only; got: " + args) } }}
+
 # Upgrade dependencies, then re-run the gate as the BROADER tier: an upgrade can
 # reach any project, so the affected set would understate it.
 upgrade:

@@ -109,6 +109,30 @@ def test_the_diff_base_argument_is_validated_the_same_way() -> None:
     assert "--diff-base must be a plain git ref or SHA" in combined, combined
 
 
+def test_the_rule_cases_run_whole_or_only_when_the_change_reaches_them() -> None:
+    whole = "nx run llmlint-cases:llmlint-cases"
+    assert f"{whole} check" in dry_run("llmlint-cases", "check")
+    assert f"{whole} run page-*" in dry_run("llmlint-cases", "run", "page-*")
+    affected = "nx affected --base=abc1234 -t llmlint-cases -- run"
+    env = {"NX_BASE": "abc1234"}
+    assert affected in dry_run("llmlint-cases", "run", "--affected", env=env)
+
+
+@pytest.mark.parametrize(
+    ("args", "refusal"),
+    [
+        (("judge",), "unknown command 'judge'"),
+        (("run;id",), "unknown command 'run;id'"),
+        (("run", "page;id"), "case names, globs and plain flags only"),
+        (("run", "$(id)"), "case names, globs and plain flags only"),
+    ],
+)
+def test_the_rule_cases_refuse_what_is_no_command_or_case(args, refusal) -> None:
+    result = run_just("--dry-run", "llmlint-cases", *args)
+    assert result.returncode != 0
+    assert refusal in result.stdout + result.stderr
+
+
 @pytest.mark.parametrize(
     ("recipe", "expected"),
     [

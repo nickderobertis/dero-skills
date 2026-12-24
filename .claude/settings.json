@@ -32,6 +32,7 @@
       "Bash(just lint-llm:*)",
       "Bash(just lint-llm-diff:*)",
       "Bash(just lint-llm-validate:*)",
+      "Bash(just llmlint-cases:*)",
       "Bash(just setup-llmlint)",
       "Bash(just session-setup)",
       "Bash(just upgrade)",

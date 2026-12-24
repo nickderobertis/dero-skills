@@ -131,16 +131,16 @@ def test_prepare_outside_git_reports_failure_and_recovers(tmp_path):
 
 # llmlint: ignore-block[shell_test_tiers_stay_split] these journeys prove the installer's real `uv tool install` at the pinned release, as SessionStart runs it, so nothing offline can stand in; this project's `hookSetup` input is already exactly the session-setup and setup-llmlint scripts and the pin file, so a project of their own would be scoped to the same files and re-run on the same edits. uv's package cache stays the host's, so a warm run only revalidates the index.
 PIN_LINE_PREFIX = "llmlint-cli="
-# Another llmlint-cli release than the pin, for the replacement journey.
-OTHER_RELEASE = "0.4.13"
+TEST_PIN_LINE_PREFIX = "llmlint-test-cli="
+# Another llmlint-cli release than the pin, for the replacement journey; the pinned
+# llmlint-test, installed in the same environment, accepts it too.
+OTHER_RELEASE = "0.4.23"
 
 
-def pinned_release():
+def pinned_release(prefix=PIN_LINE_PREFIX):
     pins = (ROOT / ".github/ci-tool-versions").read_text(encoding="utf-8")
     return next(
-        line.split("=", 1)[1]
-        for line in pins.splitlines()
-        if line.startswith(PIN_LINE_PREFIX)
+        line.split("=", 1)[1] for line in pins.splitlines() if line.startswith(prefix)
     )
 
 
@@ -281,6 +281,8 @@ def test_setup_llmlint_reads_its_pin_outside_git_and_replaces_another_release(
     assert no_pin in setup()
     pin_file.write_text("llmlint-cli=latest\n", encoding="utf-8")
     assert no_pin in setup()
+    pin_file.write_text(f"{PIN_LINE_PREFIX}{pinned_release()}\n", encoding="utf-8")
+    assert "no llmlint-test-cli=<version> line in .github/ci-tool-versions" in setup()
     assert not llmlint.exists()
 
     pin_file.write_text(
@@ -293,6 +295,19 @@ def test_setup_llmlint_reads_its_pin_outside_git_and_replaces_another_release(
     pin_file.write_text(pins, encoding="utf-8")
     replaced = setup()
     assert f"installing llmlint-cli=={pinned_release()}" in replaced
+    # An llmlint-test at another release is replaced too, the llmlint beside it current.
+    other = pins.replace(
+        f"{TEST_PIN_LINE_PREFIX}{pinned_release(TEST_PIN_LINE_PREFIX)}",
+        f"{TEST_PIN_LINE_PREFIX}0.1.3",
+    )
+    pin_file.write_text(other, encoding="utf-8")
+    assert "and llmlint-test-cli==0.1.3 into" in setup()
+    # A release that cannot be installed is reported, and setup still exits 0.
+    unpublished = f"{TEST_PIN_LINE_PREFIX}0.0.0"
+    pin_file.write_text(
+        other.replace(f"{TEST_PIN_LINE_PREFIX}0.1.3", unpublished), encoding="utf-8"
+    )
+    assert "llmlint-cli and llmlint-test-cli install failed (continuing)" in setup()
     version = run(repo, str(llmlint), "--version", env=host.env)
     assert version.stdout.strip() == f"llmlint {pinned_release()}"
     host.assert_untouched()

@@ -1,0 +1,24 @@
+schema_version: 1
+cases:
+  - name: pointer-to-loaded-instructions
+    commit: 842d5b4f8cd246b53a365d8210fa564337093a79
+    base: e6ecc941bda62c71e4488bd5f82068337cfa3d22
+    subject: "docs: explain how a sowing window is worked out"
+    expect:
+      - { rule: no_redundant_instruction_pointers, result: fail }
+
+  # Once reported: the step says when in this routine to run the shared section.
+  - name: skill-step-runs-shared-section
+    commit: 551bbdf87a6b5cdcbf40e7a01848ad6d0287f80c
+    base: 842d5b4f8cd246b53a365d8210fa564337093a79
+    subject: "docs: add the skills of the recipe book"
+    expect:
+      - { rule: no_redundant_instruction_pointers, result: pass }
+
+  # Once reported: the line says to run the shared section when the work ends.
+  - name: agents-md-runs-shared-section-at-the-end
+    commit: 65d23e2944ca76c36d7c4fd26a3c3357c166f7ac
+    base: 551bbdf87a6b5cdcbf40e7a01848ad6d0287f80c
+    subject: "docs: add the instructions of the library catalogue"
+    expect:
+      - { rule: no_redundant_instruction_pointers, result: pass }

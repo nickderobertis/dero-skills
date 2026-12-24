@@ -1,0 +1,23 @@
+schema_version: 1
+cases:
+  - name: scheduled-job-without-a-test
+    commit: 954534c0b4521a3f7ccdbc0f772948597c395182
+    base: 65d23e2944ca76c36d7c4fd26a3c3357c166f7ac
+    subject: "feat: prune old parcel labels every night"
+    expect:
+      - { rule: changed_behavior_has_e2e, result: fail }
+
+  - name: scheduled-job-driven-end-to-end
+    commit: 5824daffc7694508efb24f66c010775d43799206
+    base: 954534c0b4521a3f7ccdbc0f772948597c395182
+    subject: "feat: print the unsent parcels every morning"
+    expect:
+      - { rule: changed_behavior_has_e2e, result: pass }
+
+  # Once judged: only Markdown changed, a skill that holds a start-up script.
+  - name: skill-holding-a-script
+    commit: ff1052752abed3ba09ec7d1b447490427503347f
+    base: 5824daffc7694508efb24f66c010775d43799206
+    subject: "docs: add the skill for a new courier"
+    expect:
+      - { rule: changed_behavior_has_e2e, relevant: false }
