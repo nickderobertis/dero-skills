@@ -1,0 +1,14 @@
+# Command surface of the parcels example.
+
+# Install the locked dependencies.
+bootstrap:
+    uv sync --locked
+
+# Run every test.
+test:
+    uv run pytest tests -q
+
+# Lint and check formatting.
+lint:
+    uv run ruff check .
+    uv run ruff format --check .
