@@ -19,10 +19,8 @@ clone, run one command, and trust.
    `.claude/settings.json` with a narrow command allowlist (start from
    [`assets/claude-settings.json.template`](./assets/claude-settings.json.template)).
    Doing this first means the rest of the setup runs with far fewer approval
-   prompts. Keep `AGENTS.md` terse — it is always-loaded context. Folder-scoped
-   rules belong in a nested `AGENTS.md`; content that is neither always relevant
-   nor cleanly scoped to one folder belongs in a reference doc linked from
-   `AGENTS.md`, not inlined (see Principle 5). Optionally add a `SessionStart`
+   prompts. What goes in `AGENTS.md`, and what goes elsewhere, is under
+   Principles below. Optionally add a `SessionStart`
    hook in `.claude/settings.json` pointing at an idempotent, non-blocking
    `scripts/session-setup.sh` (the recommended path — the baseline audit reads
    whichever repository path the hook names; from
@@ -40,10 +38,6 @@ clone, run one command, and trust.
    and emits one document: the composed guidance followed by a single
    verification checklist assembled from the `## Verification` items that live
    with each reference.
-
-   Languages currently include Python, TypeScript, Rust, Bash, and Terraform /
-   Infrastructure as Code; the latter composes onto any shape, including an app
-   repo with an `infra/` subtree.
 
    ```bash
    uv run --script scripts/compose_repo_plan.py --shape cli --language python \
@@ -74,9 +68,11 @@ clone, run one command, and trust.
    target defaults, and adds the `budgets` recipe `check` depends on; run
    `just bootstrap` so the lockfile records the pin.
 4. **Make the gates strict and deterministic.** Formatting, linting, type
-   checking, and tests fail on issues — no warnings-only mode. Tests run with
-   coverage measured and the gate fails below the threshold; 95% line coverage
-   is the default bar (lower it only with a documented reason in `AGENTS.md`).
+   checking, and tests fail on issues — no warnings-only mode; a suppressed
+   diagnostic carries its reason and is tracked. Tests run with coverage
+   measured and the gate fails below the threshold: 95% line coverage by default,
+   96 on the LCOV basis for Rust, lower only with a documented reason in
+   `AGENTS.md`. Avoid environment-dependent checks.
 5. **Make every script agent-friendly.** A script's output is context the next
    agent reads. Emit almost nothing on success; on failure, print the exact
    error and a concrete suggested action.
@@ -86,16 +82,19 @@ clone, run one command, and trust.
    under test** — an "e2e" that mocks the network, files, subprocess, or the
    entry point proves the mock, not the product, and a green mocked suite is
    worse than none (the next agent builds on its false confidence). Drive the
-   real artifact across real boundaries the way a user does. "Done" means
+   real artifact across real boundaries the way a user does; mock only a genuinely
+   external third party you can't run, and say which. "Done" means
    **complete, not minimal** for journeys owing e2e under that criterion:
    happy path *and* failure/recovery — not one smoke test. Coverage is a floor
-   (satisfiable with mocks that prove nothing), not the target. The suite is the
-   record of the journeys covered, so `AGENTS.md` does not list them.
+   (satisfiable with mocks that prove nothing), not the target. A test too
+   expensive for every `just check` is a documented exception CI still executes
+   (e.g. nightly), never silently excluded (a default `#[ignore]`, a deselected
+   marker). The suite is the record of the journeys covered, so `AGENTS.md` does
+   not list them.
 7. **Add CI that proves the artifact, inside its time budgets.** Write the CI
    and CD shape and its budgets with `uv run --script
-   scripts/compose_repo_plan.py --ci-cd <repo>` (`--help` lists its options);
-   don't hand-write what it renders. The budget rules it
-   encodes are "CI and CD time budgets" in
+   scripts/compose_repo_plan.py --ci-cd <repo>`; don't hand-write what it
+   renders. The budget rules it encodes are "CI and CD time budgets" in
    [`references/ci.md`](./references/ci.md) and the CI/CD budgets section of
    [`references/tools/onebudgetspec.md`](./references/tools/onebudgetspec.md);
    meet them by cutting work, never by sharding.
@@ -103,12 +102,9 @@ clone, run one command, and trust.
    call (`just bootstrap`, `just supply-chain`, `just release <job> <phase>`)
    for the repository's build — each fails its job until you do. No pre-push
    hook runs the gate: CI owns it, and CI that doesn't invoke the gate proves
-   nothing. If the repo ships something users
-   install, CI must *also* prove the **end-user install path**: a separate job
-   that installs the artifact via the recommended end-user method (ideally one
-   cross-platform script or command) on the real platform matrix and smoke-tests
-   the installed entry point — `just bootstrap` sets up the *dev* environment,
-   not the user's. See [`references/ci.md`](./references/ci.md). CI only gates if
+   nothing. If the repo ships something users install, also add the end-user
+   install job that [`references/ci.md`](./references/ci.md) describes — `just
+   bootstrap` sets up the *dev* environment, not the user's. CI only gates if
    the platform blocks a merge until it is green, so also apply the
    "Repository settings" section of [`references/ci.md`](./references/ci.md),
    and record the merge model in the "Commits, releases, and merging" section of
@@ -164,208 +160,70 @@ Fix failures until all are green — do not narrate them as next steps.
 
 <!-- llmlint: ignore-file[contracts_have_one_source_or_a_drift_gate] `references/base.md` restates these principles by design, to anchor its verification items. -->
 
-1. **Start from the project's actual product shape.**
-   - Identify the artifact (Python package/service/CLI, TS app, Rust CLI,
-     Bash/plugin, skills repo, etc.).
-   - Adapt tooling, tests, layout, docs, and CI to that artifact; don't blindly
-     apply a generic template.
-   - The layout is not a per-repo choice: the project graph is fixed before the
-     shape is.
-   - Explicitly state what guidance was excluded and why — but only optional
-     tooling/layout qualifies. The non-negotiable invariants (strict gate,
-     realistic un-mocked e2e proportionate to the change under the criterion above,
-     CI proving the artifact) are never excluded.
-2. **One command-oriented workflow.**
-   - Provide a small, memorable command surface (typically via `just`):
-     `bootstrap`, `check`, `test`, `lint`, `format`, `upgrade`.
-   - `just bootstrap` must work from a clean clone; `just check` is the full
-     quality gate.
-   - Success output should be minimal; failure output should be concise but
-     actionable.
-   - No warnings-only mode: diagnostics are errors or intentionally suppressed
-     with a documented reason.
-3. **Quality gates must be strict and deterministic.**
-   - Formatting, linting, type checking, and tests must be enforced and fail on
-     issues.
-   - Coverage is a default gate, not opt-in: measure it on the test run and fail
-     below the threshold (95% line coverage by default, 96 on the LCOV basis for
-     Rust). Lower the bar only with
-     a documented reason in `AGENTS.md`.
-   - Prefer deterministic, reproducible checks; avoid environment-dependent
-     behavior.
-   - Any suppressed diagnostics must have a clear rationale and tracking.
-4. **E2E covers real user journeys — realism is non-negotiable.**
-   - In an agent-driven repo the test suite is the *only* QA loop, so this carries
-     the same force as the strict gate, not the weight of a preference.
-   - **Never mock the layer under test.** Mocking the network, filesystem,
-     subprocess, or the entry point yields an "e2e" that proves the mock, not the
-     product; a green mocked suite is worse than none (false confidence the next
-     agent builds on). Drive the real artifact across real boundaries the way a
-     user does. Mock only a genuinely external third party you can't run, and say
-     which.
-   - "Done" means **complete, not minimal** for journeys owing e2e under that
-     criterion: success **and** failure/recovery, validated at boundaries as
-     features land.
-   - E2E runs in the default `just check` and CI — part of the gate, not opt-in. A
-     test too expensive for every run is a documented exception CI still executes
-     (e.g. nightly), never silently excluded (no default `#[ignore]`, deselected
-     marker, or check-skips-e2e wiring).
-5. **`AGENTS.md` is the durable instruction layer — keep it terse.**
-   - Root `AGENTS.md` is always-loaded context: every agent session reads it, so
-     its length is a standing tax on the context budget. Use terse, pithy
-     language and resist letting it accrete.
-   - Apply an inclusion test before adding a line: keep it only if it is relevant
-     to a future task **and** the task wouldn't surface it anyway (a failing
-     gate, `just --list`, the code, or a linked doc). State the rule or intent;
-     leave the mechanism, tool/rule-IDs, and inventories of what a tool already
-     shows to their source of truth — link it, don't restate it. A deliberate
-     *decision* (why the tooling is what it is, what was excluded and why) passes:
-     it is future-relevant and not otherwise recoverable.
-   - Place content by relevance and scope. Always-relevant, repo-wide
-     constraints stay in the root `AGENTS.md` (short). Rules cleanly scoped to a
-     subtree go in a nested `AGENTS.md` in that folder (e.g. `tests/AGENTS.md`),
-     loaded only when working there. Content that is **neither always relevant
-     nor cleanly scoped to one folder** moves out into a reference doc (e.g.
-     under `docs/`) linked from `AGENTS.md` and pulled in on demand — not inlined.
-   - **Capture the user's design decisions before the session ends.** A
-     direction the user states in conversation is unrecoverable once it's gone:
-     the code shows *what*, never the constraint that drove it. A *highly
-     important* constraint or direction goes in the `AGENTS.md` at its scope
-     (root when repo-wide, the subtree's when not); every other durable design
-     decision goes in a `DESIGN.md` nested at the scope that decision governs.
-     `DESIGN.md` takes only what a future reader needs, and only decisions
-     traceable to the user's own input — never the agent's own. That provenance
-     restriction is `DESIGN.md`'s alone: a record mixing the user's direction
-     with the agent's guesses is worse than none, because a future reader can't
-     tell them apart. The reason an optional tool was left out is
-     agent-authored by design and unaffected.
-   - Always make `CLAUDE.md` a symlink to `AGENTS.md` so the two never drift.
-   - Set up `.claude/settings.json` with a narrow allowlist among the first
-     files, to require fewer approvals while the rest of the repo is built.
-   - Docs and comments should be written for future readers, not as a session
-     log.
-6. **Narrow agent permissions, kept current.**
-   - Configure a narrow allowlist early in `.claude/settings.json`; allow only
-     the predictable commands needed to build, test, and release.
-   - Prefer allowlists over deny lists; keep dangerous operations out unless
-     required.
-   - Enforcement is the config's job, so `AGENTS.md` guidance is about keeping
-     the allowlist *current*: when a new routine command joins the workflow, add
-     it to the allowlist rather than re-approving it every time.
-7. **Deterministic work goes into scripts; judgment stays in instructions.**
-   - Script repeatable steps (setup, checks, generation, fixtures, releases).
-   - Use `AGENTS.md` for judgment points, tradeoffs, and handoffs — don't force
-     manual repetition.
-8. **Prefer official, typed, async clients at boundaries.**
-   - Prefer official clients if async and well-typed; otherwise write a narrow
-     typed client.
-   - Validate external inputs at trust boundaries (runtime schema validation);
-     keep boundary code explicit and tested.
-9. **Tooling should be modern, but repo-native.**
-   - Choose idiomatic tools for the ecosystem; don't import conventions from
-     other stacks without need.
-   - Keep the default path simple; optional tooling must earn its complexity.
-10. **CI should prove the artifact on realistic platforms.**
-    - CI must bootstrap from scratch and run the complete quality gate.
-    - Test on the supported OS/platform matrix; validate that generated files
-      are up to date.
-    - CI should simulate a future maintainer or user, not just a developer's
-      local environment.
-    - When users install the artifact, CI must also exercise the end-user
-      install path — the recommended install method (ideally one cross-platform
-      script/command) on the real platform matrix — then smoke-test the
-      installed entry point. The dev `just bootstrap` is not that path.
-11. **Releases and distribution should be first-class when applicable.**
-    - If the repo produces installable artifacts, include packaging and release
-      automation. **Releasing is fully automated with no manual deploy step** — the
-      only human action is merging a PR. See
-      [`references/releasing.md`](./references/releasing.md).
-    - Include checksums and signing if appropriate; document versioning and
-      compatibility expectations.
-    - Document one recommended end-user install method and keep CI installing it
-      verbatim, so the path users take is continuously proven on real platforms.
-      When a CLI ships through several install surfaces, keep them all on one
-      asset-naming contract (see `references/shapes/cli.md`).
-12. **Avoid unnecessary template baggage.**
-    - The project graph (Principle 1) is outside this principle: its toolchain
-      is a mandatory invariant, never baggage to trim.
-    - Exclude tools and layouts that don't fit (asdf, direnv, `src` layout,
-      heavyweight pre-commit frameworks, etc.) unless clearly justified. A *fast*
-      pre-commit hook that just calls the gate (lefthook, or husky where
-      JS exists) is fine; the baggage to avoid is a framework that re-specifies
-      the tools the gate already runs. For pre-push policy, follow
-      [`references/ci.md`](references/ci.md#push-hooks).
-    - Avoid previews, multiple install profiles, and noisy defaults; minimize
-      ongoing maintenance burden.
-13. **Updates should be regular and validated.**
-    - Provide `just upgrade` (or equivalent), document the update procedure, and
-      run the full gate after upgrades.
-    - Run `just upgrade` as one of the last setup steps too, so a freshly-created
-      repo starts on the latest dependencies rather than whatever was scaffolded.
-    - Avoid pinning unless necessary; treat upgrades as routine, scripted
-      maintenance.
-14. **Architecture guidance should be explicit but not over-prescriptive.**
-    - Specify non-negotiable invariants (boundaries, portability, security, data
-      validation).
-    - Treat every seam two parties must hold to where one can change
-      independently as a contract: call surfaces, storage schemas and their data
-      models, and internal code interfaces have equal standing; the criterion,
-      not those examples, sets its reach.
-    - Leave implementation flexibility inside those invariants; encode
-      invariants in tests and docs.
-15. **Scripts and gates are agent context.**
-    - Emit minimal output on success — ideally a single line, or nothing.
-    - On failure, print the exact error and a concrete suggested action.
-    - Every script's output is context the next agent must read; don't bury the
-      signal in noise.
-16. **Tests are context engineering — and the only QA loop.**
-    - These repos run on AI agents with little human testing, so the suite is how
-      you and the next agent *see* whether the system works. Realism and complete
-      coverage are the only way it stays reliable without a human in the loop — a
-      rule, not a "nice to have."
-    - Drive the real artifact across real boundaries from the user's side. Don't
-      mock the layer under test or settle for a happy-path smoke test — a green
-      mocked suite is a liability, not coverage.
-    - Make the journeys a growing contract in the suite — the source of truth for
-      what's covered: changes land with the proportional proof that criterion
-      requires.
-17. **Security is a baseline invariant.**
-    - Treat security as gate-level, not a follow-up: secrets never enter the tree
-      (they live in the platform secret store, referenced by name), every external
-      input is validated at its trust boundary, and every grant — the agent
-      allowlist, the CI `GITHUB_TOKEN`, service roles — is least-privilege.
-    - Keep injection-prone paths safe: no `shell=True` / `eval` / unsafe
-      deserialization on untrusted input, parameterized SQL and OS commands, and no
-      untrusted `${{ github.event.* }}` interpolated into a CI `run:` shell.
-    - These ride in the composed references (`base`, `ci`, the language and
-      web-app pieces) and the llmlint judge tier, so a composed repo inherits them
-      — they are non-negotiable invariants, never "excluded with a rationale."
-18. **Every task carries two standing goals beyond the user's ask.**
-    - The user drives product features; their request is the priority. But carry
-      two goals into *every* task: (1) engineer the context for next time —
-      realistic e2e tests that exercise what the user sees (especially for bugs
-      existing tests missed), scripts/skills that automate repetitive steps and
-      shrink their output to signal, and terse `AGENTS.md` notes capturing what
-      the code doesn't make obvious; (2) engineer the codebase and environment —
-      prioritize the technical initiatives that keep it clean, maintainable, and
-      repeatable, with automated, consistent setup.
-    - When either goal is the lowest-error path to what the user asked, fold it
-      into the same task without asking first. Otherwise propose it as a
-      materially-helpful follow-up after the main task, judging each one's impact
-      and skipping busywork. The default `AGENTS.md` encodes both goals so they
-      compound over time.
+These guide the judgment calls the steps above leave open.
+
+- **The product shape decides the setup.** Adapt tooling, tests, layout, docs, and
+  CI to the artifact rather than applying a generic template. The project graph is
+  the one layout choice that is fixed before the shape is.
+- **`AGENTS.md` is the durable instruction layer — keep it terse.** Every agent
+  session loads the root file, so its length is a standing tax on the context
+  budget.
+  - Keep a line only if it is relevant to a future task **and** the task wouldn't
+    surface it anyway (a failing gate, `just --list`, the code, or a linked doc). A
+    deliberate *decision* (why the tooling is what it is, what was excluded and why)
+    passes: it is not otherwise recoverable.
+  - Repo-wide constraints stay in the root `AGENTS.md`. Rules cleanly scoped to a
+    subtree go in a nested `AGENTS.md` there (e.g. `tests/AGENTS.md`). Content that
+    is **neither always relevant nor cleanly scoped to one folder** goes in a
+    reference doc (e.g. under `docs/`) linked from `AGENTS.md`.
+  - **Capture the user's design decisions before the session ends.** The code shows
+    *what*, never the constraint that drove it. A *highly important* constraint or
+    direction goes in the `AGENTS.md` at its scope; every other durable design
+    decision goes in a `DESIGN.md` nested at the scope it governs. `DESIGN.md`
+    takes only decisions traceable to the user's own input — never the agent's own,
+    because a future reader can't tell a mixed record apart. The reason an optional
+    tool was left out is agent-authored by design and unaffected.
+- **Agent permissions stay narrow and current.** Allow only the predictable commands
+  needed to build, test, and release, and prefer allowlists over deny lists. When a
+  new routine command joins the workflow, add it rather than re-approving it every
+  time.
+- **Deterministic work goes into scripts; judgment stays in instructions.** Script
+  repeatable steps (setup, checks, generation, fixtures, releases).
+- **Prefer official, typed, async clients at boundaries;** otherwise write a narrow
+  typed client.
+- **Tooling should be modern, but repo-native.** Choose idiomatic tools for the
+  ecosystem; don't import conventions from other stacks without need.
+- **CI simulates a future maintainer or user**, not a developer's local environment:
+  it bootstraps from scratch and checks that generated files are up to date.
+- **Releases are first-class when the repo produces installable artifacts.** Compose
+  with `--releasing`, include checksums and signing if appropriate, and document one
+  recommended install method, which CI installs verbatim.
+- **Avoid template baggage.** Optional tooling must earn its complexity; previews,
+  multiple install profiles, and noisy defaults rarely do. A *fast* pre-commit hook
+  that just calls the gate (lefthook, or husky where JS exists) is fine; a framework
+  that re-specifies the tools the gate already runs is not. For pre-push policy,
+  follow [`references/ci.md`](references/ci.md#push-hooks).
+- **Updates are routine.** Avoid pinning unless necessary, and document the update
+  procedure.
+- **Architecture guidance is explicit but not over-prescriptive.** Specify the
+  non-negotiable invariants (boundaries, portability, security, data validation),
+  encode them in tests and docs, and leave implementation flexibility inside them.
+  Any seam two parties must hold to where one can change independently is a
+  contract, storage schemas and internal interfaces as much as call surfaces.
+- **Security is gate-level, not a follow-up.** Secrets never enter the tree, every
+  external input is validated at its trust boundary, and every grant is
+  least-privilege. Keep injection-prone paths safe: no `shell=True` / `eval` / unsafe
+  deserialization on untrusted input, parameterized SQL and OS commands, and no
+  untrusted `${{ github.event.* }}` interpolated into a CI `run:` shell.
+- **Every task carries two standing goals beyond the user's ask:** engineer the
+  context for next time, and engineer the codebase and environment. The default
+  `AGENTS.md` spells both out so they compound over time.
 
 ## Composable references
 
-References mix and match instead of forming one monolithic template per stack.
-Each carries its own `## Verification` section, and the composer lifts those
-items into the plan's single checklist — so a check lives next to the guidance
-that motivates it, and editing one reference updates both. Where you hit an
-intersection that has no reference yet, create one — adding the file extends the
-composer's `--intersection` choices automatically.
-
 [`references/composing.md`](./references/composing.md) holds the catalog and how
-the axes combine.
+the axes combine. Where you hit an intersection that has no reference yet, create
+one, with its own `## Verification` section; the composer picks it up.
 
 ## Templates, composer, and checker
 

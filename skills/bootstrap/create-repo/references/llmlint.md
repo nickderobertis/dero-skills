@@ -120,7 +120,7 @@ everything they already check, and reach for llmlint only for the judgment calls
   below), and expose it as
   `just setup-llmlint` for a plain terminal. Wire it into web/cloud sessions
   through the `SessionStart` hook — point the hook at `scripts/session-setup.sh`
-  (Principle 1), which provisions `just` and then hands off to `setup-llmlint.sh`,
+  (step 1 of the skill), which provisions `just` and then hands off to `setup-llmlint.sh`,
   so one hook readies the whole session with no manual steps. (`setup-llmlint.sh`
   is still called directly by `just bootstrap` and CI, where `just` already
   exists.) `llmlint doctor` confirms the harness is reachable; the `just lint-llm`
