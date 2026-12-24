@@ -50,14 +50,7 @@ clone, run one command, and trust.
      [--releasing] [--intersection <name>] -o REPO_PLAN.md
    ```
 
-   It always pulls in `base.md` (the always-applied invariants),
-   `project-graph.md` (the mandatory Nx project graph — there is no flag for it,
-   single-deliverable repos included), `ci.md`, and `tools/onebudgetspec.md`
-   (onebudgetspec budgets are part of every baseline), adds the product shape and
-   language(s), pulls in `releasing.md` when you pass `--releasing`, and
-   auto-includes the right intersection (e.g. `cli` + `python` → `python-cli`).
-   Run `--list` to see the available flags, or
-   [`references/composing.md`](./references/composing.md) for the model and
+   See [`references/composing.md`](./references/composing.md) for the model and
    worked examples. Do not copy the composition into `AGENTS.md`: `llmlint.yml`
    names the references, `nx show projects` prints the projects and `just --list`
    the recipes. `AGENTS.md` takes what no tool shows — the constraints, and any
@@ -101,12 +94,11 @@ clone, run one command, and trust.
 7. **Add CI that proves the artifact, inside its time budgets.** Write the CI
    and CD shape and its budgets with `uv run --script
    scripts/compose_repo_plan.py --ci-cd <repo>` (`--help` lists its options);
-   don't hand-write what it renders. The budget rules it encodes — 30 minutes
-   per CI check and CD job, 90 from a change's last checks to its release, job
-   counts held because the account's concurrent jobs are shared, met by cutting
-   work and never by sharding — are "CI and CD time budgets" in
+   don't hand-write what it renders. The budget rules it
+   encodes are "CI and CD time budgets" in
    [`references/ci.md`](./references/ci.md) and the CI/CD budgets section of
-   [`references/tools/onebudgetspec.md`](./references/tools/onebudgetspec.md).
+   [`references/tools/onebudgetspec.md`](./references/tools/onebudgetspec.md);
+   meet them by cutting work, never by sharding.
    The judgment left to you: implement every placeholder recipe the workflows
    call (`just bootstrap`, `just supply-chain`, `just release <job> <phase>`)
    for the repository's build — each fails its job until you do. No pre-push
@@ -117,29 +109,15 @@ clone, run one command, and trust.
    cross-platform script or command) on the real platform matrix and smoke-tests
    the installed entry point — `just bootstrap` sets up the *dev* environment,
    not the user's. See [`references/ci.md`](./references/ci.md). CI only gates if
-   the platform blocks a merge until it is green, so also configure the repo's
-   merge model and branch protection — squash-merge only, auto-merge on, exactly
-   `lint` (which carries the `llmlint` LLM-judge check — see
-   [`references/llmlint.md`](./references/llmlint.md)) and the test jobs
-   required, branches not required to be up to date, head branches deleted on
-   merge, admins able to override — per the
-   "Repository settings"
-   section of [`references/ci.md`](./references/ci.md). Record the model in the
-   "Commits, releases, and merging" section of `AGENTS.md`. Add a required
-   GitHub pull-request template
+   the platform blocks a merge until it is green, so also apply the
+   "Repository settings" section of [`references/ci.md`](./references/ci.md),
+   and record the merge model in the "Commits, releases, and merging" section of
+   `AGENTS.md`. Add the pull-request template
    ([`assets/pull_request_template.md.template`](./assets/pull_request_template.md.template)
-   → `.github/pull_request_template.md`) so every PR states the behavior change
-   (**What**) and its driver and impact (**Why**) in terse, pithy prose — not a
-   walkthrough of the diff; a third **Additional info** section is optional and
-   usually omitted. Because the squash body is taken from the PR description,
-   this is also what lands in history. The suppressions review comment
-   (notignored) runs as a step of the composed `lint` job: it posts every
-   lint/type-check suppression a PR adds, with its reason, so a human reviewing
-   agent-written code at a high level sees the checks it switched off. A repo
-   without the composed shape adds it from
-   [`assets/notignored.yml.template`](./assets/notignored.yml.template) →
-   `.github/workflows/notignored.yml` — see the "suppressions review comment"
-   section of [`references/ci.md`](./references/ci.md).
+   → `.github/pull_request_template.md`); the squash body is taken from the PR
+   description, so what authors write there is what lands in history. A repo
+   without the composed CI shape also adds the "suppressions review comment" from
+   that reference.
 8. **Run the gate yourself and iterate to green.** Do not declare the repo done
    from inspection. Actually run `just check` (which includes `test-e2e`) — or
    `just gate`, which adds the supply chain and records its wall clock against
@@ -149,21 +127,8 @@ clone, run one command, and trust.
    of whatever you happened to scaffold with — a freshly-created repo should
    start life on the latest deps, not stale ones. Because `upgrade` re-runs the
    full gate, this both refreshes the lockfiles and proves the repo still passes
-   on the upgraded versions; commit the refreshed lockfiles. Then run the
-   baseline checker:
-
-   ```bash
-   uv run --script scripts/check_repo_baseline.py /path/to/repo
-   ```
-
-   It is silent on success and, on failure, names each missing invariant with a
-   suggested fix. Pass `--buildout` to also run the one-time llmlint buildout tier
-   (the structural checks the deterministic pass can't express; needs the
-   repository's own llmlint, installed by `just setup-llmlint` — it never falls
-   back to one on PATH), and run `setup_github_governance.py --verify` to confirm the
-   repo-side branch protection the filesystem can't see. The repo is not done until
-   `just upgrade`, the checker with `--buildout`, and the governance `--verify` all
-   pass — fix failures, don't narrate them.
+   on the upgraded versions; commit the refreshed lockfiles. Then verify, as
+   the next section says.
 
 ## Verification (run before handing off)
 
@@ -174,34 +139,26 @@ checks your shape, language(s), and cross-cutting choices imply and grows when a
 reference does. Walk the checklist the plan emitted, in order, confirming each
 component piece is actually present and real — most "skipped steps" are an item
 there that was assumed rather than checked. This is the floor, not the ceiling;
-the two automated gates the checklist ends on are necessary but not sufficient.
+the gates below are necessary but not sufficient.
 
-If you no longer have the plan, regenerate it (`compose_repo_plan.py --shape ...
--o REPO_PLAN.md`) and walk its checklist. Then run the gates below:
+If you no longer have the plan, regenerate it with the same composer command.
+The repo is not done until all of these pass:
 
-1. `just check` passes locally from a clean state, **and**
-2. the baseline checker passes, deterministic checks **and** the buildout tier:
+1. `just check`, from a clean state.
+2. The baseline checker, with the one-time llmlint buildout tier for the
+   structural checks its deterministic pass can't express:
 
    ```bash
    uv run --script scripts/check_repo_baseline.py /path/to/repo --buildout
    ```
 
-   Without `--buildout` it runs only the deterministic checks (silent on success);
-   with it, it also composes and runs the one-time llmlint buildout tier for the
-   stack `llmlint.yml` names. **and**
-3. the repo-side governance matches (the filesystem checker cannot see it):
+3. The repo-side governance, which the filesystem checker cannot see:
 
    ```bash
-   uv run --script scripts/setup_github_governance.py --verify   # reads .github/governance.json
+   uv run --script scripts/setup_github_governance.py --verify
    ```
 
-   `--verify` refuses divergence or failed reads of every applicable setting.
-   Fork-PR approval applies only to public repositories; `--visibility` controls
-   offline previews. See [governance visibility and flags](./references/ci.md).
-
-Fix failures until all are green — do not narrate them as next steps. The
-checker is silent on success and, on failure, names each missing invariant with
-a suggested fix.
+Fix failures until all are green — do not narrate them as next steps.
 
 ## Principles
 
@@ -320,14 +277,9 @@ a suggested fix.
       installed entry point. The dev `just bootstrap` is not that path.
 11. **Releases and distribution should be first-class when applicable.**
     - If the repo produces installable artifacts, include packaging and release
-      automation. Conventional Commits drive it: a bot computes the version,
-      writes the changelog and manifests, and tags; the tag triggers build and
-      publish. **Releasing is fully automated with no manual deploy step** — the
-      only human action is merging a PR; nobody hand-edits a version, hand-tags,
-      or hand-dispatches a publish; a release PR the bot opens has auto-merge
-      armed on it and merges itself unless `AGENTS.md` opts out. Decouple versioning from building, and lint
-      the PR title (the squash commit the release reads) as a required check. See
-      `references/releasing.md`.
+      automation. **Releasing is fully automated with no manual deploy step** — the
+      only human action is merging a PR. See
+      [`references/releasing.md`](./references/releasing.md).
     - Include checksums and signing if appropriate; document versioning and
       compatibility expectations.
     - Document one recommended end-user install method and keep CI installing it
@@ -412,123 +364,34 @@ that motivates it, and editing one reference updates both. Where you hit an
 intersection that has no reference yet, create one — adding the file extends the
 composer's `--intersection` choices automatically.
 
-- **Always applied** — `base.md` (the shape/language-agnostic invariants, first
-  in every plan), `project-graph` (the mandatory Nx project graph, composed
-  right behind `base.md` with no flag to pass), and `ci` (GitHub Actions, on top
-  of every shape).
-- **Product shapes** — `cli`, `web-app`, `react`, `nextjs`, `library`,
-  `skills-repo`, `asdf-plugin` (language-agnostic where possible; `react` builds
-  on `web-app` and `nextjs` builds on `react`).
-- **Languages** — `python`, `typescript`, `rust`, `bash`.
-- **Cross-cutting (flagged)** — `releasing` (Conventional Commits → automated
-  release), via `--releasing` when the repo ships a versioned artifact.
-- **Tools (baseline)** — `onebudgetspec` (measured budgets), in every plan with
-  no flag: composes `references/tools/onebudgetspec.md`, adopts its `@1` lint
-  rules in the composed `llmlint.yml`, and `--wiring <repo>` applies its setup
-  step (pinned, and every `budgets.yaml` in `check`), which the baseline checker
-  verifies in every repo. CI and CD time budgets measure through one copied
-  script, `assets/budgets/actions-budget-figures.sh`, whose contract and copy rule
-  are that reference's "GitHub Actions budget figures"; the checker reports a
-  copy edited in place, of an unknown version, or outdated.
-- **Intersections** — e.g. `python-cli`, `rust-cli`, added when guidance is
-  needed where a shape and a language meet.
+[`references/composing.md`](./references/composing.md) holds the catalog and how
+the axes combine.
 
 ## Templates, composer, and checker
 
-- [`scripts/compose_repo_plan.py`](./scripts/compose_repo_plan.py) — the
-  composer (step 2). Takes `--shape`, `--language` (repeatable), `--releasing`,
-  and `--intersection`, and emits one document for that stack — onebudgetspec
-  budgets (`references/tools/onebudgetspec.md`) included in every plan: the
-  composed guidance plus a single verification checklist assembled from each
-  reference's `## Verification` items. Discovers the available flags by scanning
-  `references/`, auto-derives intersections (`cli` + `python` → `python-cli`) and
-  the shape build-on chain (`react` → web-app; `nextjs` → react → web-app; both
-  assume TypeScript), and writes the plan to stdout
-  or `-o FILE` with notes on stderr. `--llmlint-config FILE` /
-  `--llmlint-buildout-config FILE` additionally compose the repo's `llmlint.yml`
-  (the LLM-judge tier) by wiring the selected references' rule fragments in as
-  `@version`-pinned plugins — see [`references/llmlint.md`](./references/llmlint.md).
-  Because the composed `llmlint.yml` pins no harness, `--llmlint-config` also emits
-  a fallback-mode `oneharness.toml` beside it (codex + gpt-6.1-sol primary, claude-code
-  + opus-4.8 secondary; override the path with `--oneharness-config`).
-  `--wiring <repo>`, alone or beside a composition, applies the budgets setup
-  step to the repository (idempotent). `--ci-cd <repo>` (with `--language`
-  `rust` or `typescript`, `--name`, and optionally `--platforms linux`,
-  `--visual-docs`, `--visual-docs-arch arm64`) writes the CI/CD shape and its
-  budgets — refusing, before writing anything, a file there that differs.
-  Self-contained via PEP 723. Run `--list` to see the catalog.
-- [`assets/AGENTS.md.template`](./assets/AGENTS.md.template) — starter durable
-  instruction layer.
-- [`assets/claude-settings.json.template`](./assets/claude-settings.json.template)
-  — narrow `.claude/settings.json` allowlist for the `just` command surface.
-- [`assets/justfile.template`](./assets/justfile.template) — starter command
-  surface with the six required recipes plus `test-e2e` wired into `check`.
-- [`assets/ci.yml.template`](./assets/ci.yml.template),
-  [`assets/release-plz.yml.template`](./assets/release-plz.yml.template),
-  [`assets/release.yml.template`](./assets/release.yml.template),
-  [`assets/budgets.yaml.template`](./assets/budgets.yaml.template) and
-  [`assets/budgets/gate-time.sh.template`](./assets/budgets/gate-time.sh.template)
-  (with `assets/budgets/gate-time-budget.mjs`, the versioned shared scripts
-  `assets/ci/nx-remote-cache.mjs` and `assets/ci/nx-version-free-inputs.mjs`, and the tool
-  pins `assets/ci-tool-versions.template`; for Rust also
-  [`assets/rust-cache-warm.yml.template`](./assets/rust-cache-warm.yml.template),
-  `assets/ci/actions-cache-prune.mjs` and `assets/rust-toolchain.toml.template`) — the
-  CI/CD shape `--ci-cd`
-  renders: pull-request CI (`lint`, whose llmlint step requires its harness
-  credential and fails fast without it, a test job per platform, and the one
-  `budgets` report job, which alone also runs on push to main), the release
-  workflows ending in the release tail, the ten root budgets and the report
-  job's own, the budget policy in `AGENTS.md` (`assets/budgets/budget-policy.md`), and
-  `just gate`'s wall-clock record and warning. Release PRs run every job and
-  replay proven test results using version-free inputs. The existing release-plz
-  job promotes trusted results into the readable base scope before versioning;
-  manual promotion uses a dedicated push branch, because the pinned sidecar
-  refuses dispatch writes. See the [cache contract](./references/tools/onebudgetspec.md#shared-nx-cache).
-- [`assets/oneharness.toml.template`](./assets/oneharness.toml.template) — drop at
-  the repo root as `oneharness.toml` (the composer emits it automatically with
-  `--llmlint-config`). Fallback-mode harness/model selection for llmlint: codex +
-  gpt-6.1-sol primary, claude-code + opus-4.8 secondary, so a Claude Code session falls
-  through to claude-code with no env override. See
+Each script's `--help` lists its options. The composer writes the CI/CD shape,
+`llmlint.yml` and `oneharness.toml` itself; copy the other templates by hand.
+
+- [`scripts/compose_repo_plan.py`](./scripts/compose_repo_plan.py) — the plan
+  (step 2), the budgets setup (step 3) and the CI/CD shape (step 7). Its
+  `--llmlint-config` composes the LLM-judge tier described in
   [`references/llmlint.md`](./references/llmlint.md).
-- [`assets/setup-llmlint.sh.template`](./assets/setup-llmlint.sh.template) — drop
-  at `scripts/setup-llmlint.sh` (idempotent toolchain install, wired into the
-  SessionStart hook). It installs the `llmlint-cli=` release pinned in
-  `.github/ci-tool-versions` (from
-  [`assets/ci-tool-versions.template`](./assets/ci-tool-versions.template)) into
-  the repository's gitignored `.tools/llmlint/`, never the shared `~/.local/bin`,
-  and every recipe, target and CI step runs that binary by path — the contract is
-  in [`references/llmlint.md`](./references/llmlint.md). The merge-base-scoped lint
-  the `llmlint` CI check runs needs no wrapper script — the `lint-llm-diff`
-  justfile recipe calls the repository's
-  `llmlint --diff --diff-base "origin/main"` directly (a plain ref is
-  three-dot/merge-base; llmlint >= 0.3.11 selects the changed files itself), and
-  the `lint-llm-validate` recipe runs the deterministic `validate` gate CI does
-  first. See [`references/llmlint.md`](./references/llmlint.md).
-- [`assets/pull_request_template.md.template`](./assets/pull_request_template.md.template)
-  — required GitHub PR template: terse **What** (the behavior change) and **Why**
-  (its driver and impact), with an optional **Additional info** section. Drop it
-  at `.github/pull_request_template.md`.
-- [`assets/notignored.yml.template`](./assets/notignored.yml.template) — for a
-  repo without the composed shape (whose `lint` job runs it as a step), drop at
-  `.github/workflows/notignored.yml`. Posts one sticky PR comment naming every
-  lint/type-check suppression the change added, with its rules, its stated reason,
-  and a link to the line — the review artifact that makes a high-level review of
-  agent-written code possible. Drop-in (`uses: nickderobertis/notignored@v0`, no
-  config, nothing to install), skips fork PRs, and is deliberately not a required
-  check. See [`references/ci.md`](./references/ci.md).
 - [`scripts/check_repo_baseline.py`](./scripts/check_repo_baseline.py) — the
-  baseline audit, run in step 9 and again before handing off. `--help` lists what
-  it checks and what `--buildout` adds.
+  baseline audit.
 - [`scripts/setup_github_governance.py`](./scripts/setup_github_governance.py) —
-  applies (or, with `--verify`, reads back) the merge model + branch protection
-  from the "Repository settings" section of
-  [`references/ci.md`](./references/ci.md) via `gh`. `--verify` reports where the
-  live repo-side state — which the filesystem checker can't see — diverges from
-  the desired one, closing the gap where a repo passes every file gate while its
-  checks aren't actually required to merge. With no contexts given it reads
-  them from `.github/governance.json` (`lint`, the test jobs and `budgets`, non-strict;
-  `--strict` is an explicit opt-in). It refuses to apply (or verify)
-  governance that omits the `llmlint` tier — a context named `llmlint`, or a
-  required `lint` whose job runs it — unless `--allow-missing-llmlint` is passed.
-  `--add-required-check CHECK` instead adds one context to a repository already
-  governed, preserving everything else.
+  applies the "Repository settings" of [`references/ci.md`](./references/ci.md),
+  or with `--verify` reads them back.
+- [`assets/AGENTS.md.template`](./assets/AGENTS.md.template) → `AGENTS.md`.
+- [`assets/claude-settings.json.template`](./assets/claude-settings.json.template)
+  → `.claude/settings.json`.
+- [`assets/session-setup.sh.template`](./assets/session-setup.sh.template) →
+  `scripts/session-setup.sh`.
+- [`assets/justfile.template`](./assets/justfile.template) → `justfile`.
+- [`assets/setup-llmlint.sh.template`](./assets/setup-llmlint.sh.template) →
+  `scripts/setup-llmlint.sh`, with its pins from
+  [`assets/ci-tool-versions.template`](./assets/ci-tool-versions.template) →
+  `.github/ci-tool-versions`.
+- [`assets/pull_request_template.md.template`](./assets/pull_request_template.md.template)
+  → `.github/pull_request_template.md`.
+- [`assets/notignored.yml.template`](./assets/notignored.yml.template) →
+  `.github/workflows/notignored.yml`, only without the composed CI shape.
