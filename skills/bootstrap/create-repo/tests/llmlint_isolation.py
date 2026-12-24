@@ -140,9 +140,14 @@ def isolated_host(tmp_path: Path) -> IsolatedHost:
     )
     judge.chmod(0o755)
     # uv's package cache stays the host's own: a cache write is no install, and a
-    # cold one would download every wheel again on each run.
+    # cold one would download every wheel again on each run. The outer Nx exports
+    # FORCE_COLOR, under which uv colours the path even into a pipe, and an escape in
+    # front makes it a relative path: a cache in whatever checkout is under test.
     cache = subprocess.run(
-        ["uv", "cache", "dir"], capture_output=True, text=True, check=True
+        ["uv", "cache", "dir", "--color", "never"],
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout.strip()
     env = {k: v for k, v in os.environ.items() if not k.startswith(_AMBIENT_PREFIXES)}
     env.update(
