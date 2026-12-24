@@ -303,7 +303,7 @@ def test_a_change_to_the_root_command_surface_reruns_the_baseline_audit():
 
 
 def test_the_gate_never_fans_out_over_the_expensive_target_names():
-    """`skilltest`, `lint-llm` and `external` are declared, but on no gate tier.
+    """The promoted targets are declared, but on no gate tier.
 
     This is the load-bearing half of "expensive work sits behind an unreachable
     edge": the graph edges below keep an unrelated change from selecting those
@@ -313,7 +313,7 @@ def test_the_gate_never_fans_out_over_the_expensive_target_names():
     """
     fanout = check_fanout()
     assert "budgets" in fanout, fanout  # the dependency's list is read too
-    for expensive in ("skilltest", "lint-llm", "external"):
+    for expensive in ("skilltest", "lint-llm", "external", "llmlint-cases"):
         assert expensive not in fanout, fanout
         # The target exists — it is promoted out of the gate, not deleted.
         result = nx("show", "projects", "-t", expensive)
@@ -343,6 +343,44 @@ def test_the_judged_llmlint_tier_runs_when_its_own_config_changes():
         "skills/bootstrap/create-repo/assets/llmlint/base.llmlint.yml",
     ):
         assert "llmlint-tier" in gate_projects(own), own
+
+
+@pytest.mark.parametrize(
+    "reaching",
+    [
+        "skills/bootstrap/create-repo/assets/llmlint/base.llmlint.yml",
+        "skills/bootstrap/create-repo/assets/llmlint/languages/python.llmlint.yml",
+        "llmlint.yml",
+        "oneharness.toml",
+        ".github/ci-tool-versions",
+        "tests/llmlint-cases/llmlint-test.yaml",
+        "tests/llmlint-cases/cases/changed_behavior_has_e2e.yaml",
+    ],
+)
+def test_a_change_that_can_move_a_verdict_selects_the_judged_cases(reaching):
+    assert affected_projects(("llmlint-cases",), reaching) == {"llmlint-cases"}
+    # Even then `just check` leaves the judged project out, and checks its runner.
+    gate = gate_projects(reaching)
+    assert "llmlint-cases" not in gate
+    assert "llmlint-cases-runner" in gate
+
+
+@pytest.mark.parametrize(
+    "unrelated",
+    [
+        "README.md",
+        "justfile",
+        ".github/workflows/ci.yml",
+        "scripts/setup-llmlint.sh",
+        "skills/bootstrap/create-repo/SKILL.md",
+        "tests/llmlint/test_llmlint_tier.py",
+        "tests/llmlint-cases/runner/run_cases.py",
+    ],
+)
+def test_an_unrelated_change_never_judges_the_cases(unrelated):
+    # The runner and its suite are a project of their own for this: Nx selects by
+    # project, so their inputs on the judged project would each buy a judged run.
+    assert affected_projects(("llmlint-cases",), unrelated) == set()
 
 
 @pytest.mark.parametrize(

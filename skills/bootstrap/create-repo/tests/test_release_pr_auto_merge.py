@@ -26,7 +26,7 @@ def test_the_checker_reads_the_phrase_releasing_md_defines():
 def test_the_opt_out_is_reported_by_name(tmp_path):
     repo = make_repo(
         tmp_path,
-        composition=CONFORMANT_AGENTS + "\nThe release PR is a human checkpoint.\n",
+        agents=CONFORMANT_AGENTS + "\nThe release PR is a human checkpoint.\n",
     )
     (repo / ".github" / "workflows" / "release.yml").write_text(
         "jobs:\n  r:\n    steps:\n      - run: release-plz release-pr\n",

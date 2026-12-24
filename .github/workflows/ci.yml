@@ -100,7 +100,10 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
+      # Full history: the rule cases' suite checks commits of it.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install uv
         uses: astral-sh/setup-uv@v5
@@ -220,7 +223,7 @@ jobs:
           if [ -z "${OPENAI_API_KEY:-}" ]; then
             echo "::error::llmlint needs a Codex credential. Add an OPENAI_API_KEY repo secret" \
                  "(Settings → Secrets and variables → Actions), or switch this job to a harness" \
-                 "you have a key for. See the 'Optional LLM lint' section in AGENTS.md." >&2
+                 "you have a key for. See docs/llmlint.md." >&2
             exit 1
           fi
 
@@ -237,11 +240,11 @@ jobs:
           bun pm bin -g >> "$GITHUB_PATH"
           printenv OPENAI_API_KEY | bunx codex login --with-api-key
 
-      # Into this repository's own .tools/llmlint at the .github/ci-tool-versions pin, the
-      # same script and release `just bootstrap` and a session install; the recipes below
-      # run it by that path, so nothing is added to the job's PATH.
-      - name: Install llmlint toolchain (oneharness + llmlint)
-        run: just setup-llmlint
+      # llmlint and llmlint-test into this repository's own .tools/llmlint at the
+      # .github/ci-tool-versions pins, which the recipes below run by path, so nothing
+      # is added to the job's PATH; and Nx, which selects the rule cases.
+      - name: Bootstrap
+        run: just bootstrap
 
       # The model-free half of the tier, scoped to the branch's changes. `just
       # check` runs the unscoped `llmlint validate` through the `llmlint-tier`
@@ -251,6 +254,13 @@ jobs:
       # fast (cents, not dollars) on a config/version-bump slip.
       - name: Validate llmlint config against the branch's diff (no model)
         run: just lint-llm-validate --diff-base origin/main
+
+      # Judges the registered commits when the change reaches a rule fragment,
+      # llmlint.yml, a case, oneharness.toml or a tool pin, and nothing otherwise.
+      - name: Judge the rule cases
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: just llmlint-cases run --affected
 
       - name: Lint changed files
         env:

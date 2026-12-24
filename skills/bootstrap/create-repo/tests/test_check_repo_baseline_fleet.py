@@ -963,59 +963,6 @@ def test_an_unparseable_parent_is_an_error_naming_the_file(tmp_path):
     )
 
 
-# llmlint: ignore[comments_earn_their_place] a section banner, as above: it names where the composition-section fleet shapes begin.
-# --- composition placeholders ----------------------------------------------
-
-SKILL_DIR = Path(crb.__file__).resolve().parents[1]
-
-# nick-derobertis-site's composition section: literal path and URL templates in
-# code spans (one wrapping across lines), and a maintainer's HTML comment.
-LITERAL_TEMPLATES_AGENTS = """\
-# AGENTS
-
-## Stack and composition
-
-- References composed: `shapes/web-app.md` + `languages/typescript.md` + `ci.md`.
-Each lane is pinned to its own `apps/<app>/visual/baseline/x86_64.json` manifest,
-equivalent to `screencomp classify --include project=<app>` scoping. Galleries
-publish at `https://example.github.io/site-visual-docs/<project>/x86_64/` and
-previews at `https://example.github.io/site-visual-docs/pr-<number>/<project>/x86_64/`;
-the content-store branch holds the `apps/<app>/
-` subtree only, as ``nx affected --with-target <target>`` selects it.
-<!-- keep <project> paths in step with scripts/visual/verify.mjs -->
-
-## Workflow
-
-Run `just check`.
-"""
-
-
-def test_angle_text_in_code_spans_and_comments_is_no_placeholder(tmp_path):
-    findings = crb.check_composition(
-        make_repo(tmp_path, composition=LITERAL_TEMPLATES_AGENTS)
-    )
-    assert levels(findings, "OK") == ["AGENTS.md records the reference composition"]
-
-
-def test_angle_text_in_the_prose_beside_a_code_span_is_still_a_placeholder(tmp_path):
-    agents = LITERAL_TEMPLATES_AGENTS.replace(
-        "- References composed:",
-        "- Product shape: <cli / web-app> and `<kept>`\n- References composed:",
-    )
-    findings = crb.check_composition(make_repo(tmp_path, composition=agents))
-    assert levels(findings, "ERROR") == [
-        "the AGENTS.md composition section still holds template placeholders"
-    ]
-
-
-def test_the_shipped_template_composition_section_is_still_a_placeholder(tmp_path):
-    template = (SKILL_DIR / "assets" / "AGENTS.md.template").read_text(encoding="utf-8")
-    findings = crb.check_composition(make_repo(tmp_path, composition=template))
-    assert levels(findings, "ERROR") == [
-        "the AGENTS.md composition section still holds template placeholders"
-    ]
-
-
 # llmlint: ignore[comments_earn_their_place] a section banner, as above: it names where the e2e-realism fleet shapes begin.
 # --- e2e mocking signal ----------------------------------------------------
 

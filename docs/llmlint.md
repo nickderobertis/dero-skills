@@ -23,8 +23,9 @@ tiers (see the header in `llmlint.yml`):
 
 It runs through the [`oneharness`](https://github.com/nickderobertis/oneharness)
 driver. The `llmlint-cli=` line of `.github/ci-tool-versions` pins the one release
-installed locally and in CI. `scripts/setup-llmlint.sh` installs it, with the
-`oneharness-cli` it resolves with, into the gitignored `.tools/llmlint/`. The
+installed locally and in CI, and `llmlint-test-cli=` the llmlint-test beside it.
+`scripts/setup-llmlint.sh` installs both, with the
+`oneharness-cli` they resolve with, into the gitignored `.tools/llmlint/`. The
 recipes and `llmlint-tier` targets run that binary by path, with its bundled
 `oneharness`.
 
@@ -49,7 +50,7 @@ Inside a Claude Code session the `SessionStart` hook runs
 `scripts/setup-llmlint.sh` (also called directly by `just bootstrap` and CI, where
 `just` exists). `setup-llmlint.sh` installs llmlint into `.tools/llmlint/` (via
 `uv tool install llmlint-cli` with repository-local tool directories — one PyPI
-resolution that also fetches `oneharness-cli`, no Rust toolchain or github.com
+resolution that also fetches `llmlint-test-cli` and `oneharness-cli`, no Rust toolchain or github.com
 reachability needed) and persists only that directory on the session's `PATH` — **no `ONEHARNESS_HARNESSES`/`ONEHARNESS_MODEL` override**,
 since the fallback already selects claude-code here and an override would only
 clobber it. `IS_SANDBOX` is injected into just the claude-code harness via
@@ -73,7 +74,8 @@ Claude Code sessions). Since the repo now runs all JS through bun (`bun install`
 `bunx nx`), the bun rule no longer fires on the authoring toolchain.
 
 **Blocking CI check.** The `llmlint` job in `.github/workflows/ci.yml` runs two
-steps on every PR. First — cheaply, with no model call or credential — `just
+steps on every PR, and judges the [cases](#cases-for-the-shared-rules) between them
+when the change can move a verdict. First — cheaply, with no model call or credential — `just
 lint-llm-validate --diff-base origin/main` (`llmlint validate`, at the `.github/ci-tool-versions` pin): the
 deterministic gate that the config parses, every `llmlint: ignore` directive names
 a real rule, and any edited versioned fragment bumped its `version:`. It fails
@@ -95,3 +97,28 @@ depends on nothing — so no change elsewhere can reach it. Its context (`llmlin
 required check, else auto-merge lands past a red run once `check`/`commitlint` go
 green; apply with `uv run --script skills/bootstrap/create-repo/scripts/setup_github_governance.py check commitlint llmlint`, which now
 refuses to omit it.
+
+## Cases for the shared rules
+
+[llmlint-test](https://github.com/nickderobertis/llmlint/blob/main/llmlint-test/README.md)
+holds each covered rule to what it must say about a registered commit, so a rewording
+that brings back a false report, or stops catching a violation, fails the pull request.
+A rule has a commit it must fail, one it must pass, and one for each false report it
+was corrected for.
+
+`just llmlint-cases check` validates the cases with no model call, and `just
+llmlint-cases run` judges them. Both take case names or globs. To add a case:
+
+1. **Find the commit.** Use a commit of `main` where one shows the verdict clearly.
+   Otherwise add a small, neutral example to the `rule-examples` branch, one commit per
+   case and nothing private in it. That branch never merges, because some of its commits
+   break a rule on purpose, and its history is only ever added to, because the cases name
+   its commit ids. A pull request's own commits cannot be cases: the squash drops them.
+2. **Make it hold on its own words.** This repository's instruction files are left out of
+   the judged tree, so an example about loaded instructions adds its own `AGENTS.md`. Its
+   paths must match the rule's `files`.
+3. **Name it** in the rule's file under `tests/llmlint-cases/cases/`, with one rule in
+   `expect:`. A path the rule must never see expects `relevant: false`.
+4. **See it detect the fault.** Run it with the rule as it was before the correction, and
+   it must fail there. The runner judges uncommitted edits, and `--examples-from <path>`
+   takes the examples from a local clone until the branch is pushed.

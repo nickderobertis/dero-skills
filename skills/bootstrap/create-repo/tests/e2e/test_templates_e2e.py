@@ -207,11 +207,12 @@ def test_the_checker_accepts_the_shipped_ci_workflow(tmp_path):
 
 
 def test_a_filled_in_agents_template_passes_the_baseline_checker(tmp_path):
-    # The template ships placeholders on purpose — catching one left unfilled is
-    # the checker's job — so fill them the way a new repo does and run the real
-    # checker over the result: the composition it records must be accepted.
+    # Fill the template's placeholders the way a new repo does and run the real
+    # checker over the result: an AGENTS.md that lists no stack must be accepted.
     agents = (ASSETS / "AGENTS.md.template").read_text(encoding="utf-8")
     filled = re.sub(r"<[^>]+>", "python cli, one deliverable", agents, flags=re.S)
-    repo = repo_from_templates(tmp_path / "repo", composition=filled)
+    repo = repo_from_templates(tmp_path / "repo", agents=filled)
     result = run_baseline(repo)
-    assert "composition" not in result.stderr, result.stderr
+    # Only the justfile's two bodies are left to fill in; nothing names AGENTS.md.
+    assert "1 invariant(s) failed" in result.stderr, result.stderr
+    assert "AGENTS.md" not in result.stderr + result.stdout

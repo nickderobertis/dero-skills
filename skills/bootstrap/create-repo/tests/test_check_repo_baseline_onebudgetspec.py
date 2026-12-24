@@ -1,7 +1,7 @@
 """The baseline checker's onebudgetspec section, over repos the composer wired.
 
 Budgets are part of every repo's baseline, so the checker holds every repo to
-their setup whatever its recorded composition says. Each fixture starts from a
+their setup whatever its stack. Each fixture starts from a
 baseline repo with no budgets setup, has the real composer (`--wiring`) apply
 the setup step, adds budget domains the way a consumer would, and then breaks
 one of the three things the checker holds: the pin, a file's reach from

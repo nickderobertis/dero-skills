@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/nickderobertis/llmlint/main/llmlint-test/schemas/llmlint-test.schema.json
+# How to add a case: docs/llmlint.md, "Cases for the shared rules".
+cases: ["cases/**/*.yaml"]
+llmlint:
+  # A failed case then shows what the judge saw.
+  args: ["--rationales"]
+instructions:
+  # Today's instruction files stay out, so an example holds on its own words. An
+  # instruction file the example commit itself adds is still kept.
+  ignore: ["**/AGENTS.md", "**/CLAUDE.md"]

@@ -38,92 +38,27 @@ follow-ups (see "After the main task").
    reproducible environment are usually how the user's feature ships with a low
    error rate.
 
-## Stack and composition
-
-How this repo composes the create-repo reference pieces (it dogfoods the skill,
-so the baseline checker runs against this very section):
-
-- **Product shape:** `skills-repo` — it authors and validates Agent Skills.
-- **Language(s):** Python for the stdlib authoring tooling (`tools/`, the
-  create-repo checker) and Bash for `scripts/`; skill scripts are portable
-  per-language (PEP 723 Python, Node built-ins, Bash) and must not depend on
-  this repo's toolchain.
-- **References composed:** `shapes/skills-repo.md` + `languages/python.md` +
-  `languages/bash.md` + `ci.md` + `project-graph.md` + `releasing.md` +
-  `tools/onebudgetspec.md`. Nx is **mandatory**: the repo is a project graph,
-  every root recipe delegates to it, so the gate needs bun/node as well as uv;
-  consumers still never run Nx.
-- **Project graph:** thirteen projects split by test tier and by cost (see "Project
-  graph" below). Fast tiers live with the code they cover; the three expensive
-  ones — the judged llmlint tier, the `skilltest` eval and the `external`
-  journeys — sit behind graph edges an unrelated change cannot reach.
-- **Staged gate:** `just check` runs the **affected** tier, `just check all` the
-  **broader** sweep — which, since this repo releases on merge, runs once at
-  merge-to-main per `ci.md`.
-- **Excluded, and why:** see "Excluded on purpose" below — `ty` and coverage
-  (the tooling is small and stdlib-only), per-project `pyproject.toml`s, and
-  direnv / `src` layout / pre-commit (anti-baggage, consistent with the skill's
-  own guidance). The non-negotiable invariants (strict gate, e2e of real
-  journeys, CI proving the artifact) are kept.
-
 ## Command surface
 
-Use the `just` recipes; do not hand-roll equivalents. Every one delegates to Nx
-— the root decides *which* projects run a target, each `project.json` decides
-*what* it does. There is no hand-rolled loop over projects, and adding one is the
-thing the graph exists to prevent.
+Use the `just` recipes, which `just --list` prints; do not hand-roll equivalents.
+Every one delegates to Nx — the root decides *which* projects run a target, each
+`project.json` decides *what* it does. There is no hand-rolled loop over projects, and
+adding one is the thing the graph exists to prevent.
 
-- `just bootstrap` — set up from a clean clone: one install per ecosystem, never
-  one per project (`bun install`, `uv sync` against the single root `uv.lock`,
-  plus the `shellcheck` uv tool and the pinned, gitignored `.tools/llmlint/`).
-  Also activates the husky `commit-msg` hook.
-- `just check` — the gate at the **affected** tier: `nx affected` over
-  `format-check lint validate smoke test`, which is the whole of the previous flat
-  gate declared per project (ruff format/check, shellcheck, skill validation +
-  smoke, the `.tool-versions`/CI pin check, `llmlint validate`, every project's
-  pytest, and the create-repo baseline audit of this repo), then `just budgets`.
-  Must pass before any commit or PR. `just check all` is the same gate as the
-  **broader** tier — one `nx run-many` sweep, which CI runs at merge-to-main.
-- `just format` / `just format-check` / `just lint` / `just validate` /
-  `just test` — the individual targets, affected-scoped (`format` sweeps
-  everything: formatting is not a "what changed" question). `just check-versions`
-  and `just baseline` are focused entry points onto `authoring-tools:validate`
-  and `repo-baseline:test`, which `check` already runs.
-- `just lint-llm-validate [args]` — the deterministic, model-free `llmlint
-  validate` gate (config + `llmlint: ignore` directives + fragment version bumps).
-  No harness call, so it IS in `just check`; CI verifies it on PRs.
-- `just lint-llm [paths]` — the LLM-as-judge *model* lint. NOT in the gate — it
-  drives a real harness (see "Optional LLM lint" below).
-- `just skilltest [args]` — the `skilltest-pytest` skill evals; `just external
-  [args]` — the create-repo journeys that install from npm. NOT in the gate
-  (see "Skill evals" below); no provider skips the evals, offline fails the rest.
-- `just session-setup` — provision a session's dev toolchain: ensure `just`, then
-  `setup-llmlint`. Runs automatically via the `SessionStart` hook (see "Harness
-  split"); this is the manual entry point. Idempotent, no-ops in CI.
-- `just upgrade` — upgrade dependencies, then re-run `just check`.
+- `just check` must pass before any commit or PR. It runs the **affected** tier, which
+  is what development and review pay for.
+- `just check all`, the **broader** sweep over every project, is for a change the
+  affected set understates, such as an upgrade. CI runs it once, at merge-to-main.
+- Installs are one per ecosystem, never one per project.
+- What drives a model, a harness or the npm registry stays out of the gate, under
+  target names of its own. With no provider the skill evals skip; offline, the npm
+  journeys fail rather than skip.
 
-The gate runs **through Nx**, so `uv`, `node` and `bun` are all clean-clone
-prerequisites, alongside `shellcheck` and the repository-local `llmlint`
-`bootstrap` installs. Pins live in `.tool-versions`, kept in lockstep with CI by `just
-check-versions`; how to provision them, and why a cloud session needs
-`session-setup`, is in [`docs/dev-toolchain.md`](docs/dev-toolchain.md).
-
-### Optional LLM lint (`llmlint`)
-
-`llmlint.yml` dogfoods the create-repo ongoing fragments for this stack via local
-in-tree plugin paths, plus repo-specific uv/bun launch-convention rules. The
-deterministic validate tier is in `just check` (the `llmlint-tier` project's
-`validate` target); the model tier is optional locally but blocking in CI as the
-separate `llmlint` job. Details: [`docs/llmlint.md`](docs/llmlint.md).
-
-### Skill evals (`skilltest-pytest`)
-
-Skills have opt-in end-to-end evals (`skilltest-pytest`, a dev dep) driving the
-skill through a real harness. Each is a project of its own declaring a `skilltest`
-target — a name no gate tier fans out over — so `just check` cannot collect it.
-`just skilltest` runs one and is what sets `SKILLTEST_E2E=1`; without that the
-cases skip even under a bare repo-wide `pytest`. `create-repo`'s is documented in
-[`skills/bootstrap/create-repo/tests/AGENTS.md`](skills/bootstrap/create-repo/tests/AGENTS.md).
+Three pages hold what those bullets leave out: [`docs/dev-toolchain.md`](docs/dev-toolchain.md)
+for provisioning, a cloud session included; [`docs/llmlint.md`](docs/llmlint.md) for the
+judged tier, whose diff-scoped run blocks a PR and is worth running before you push; and
+[`skills/bootstrap/create-repo/tests/AGENTS.md`](skills/bootstrap/create-repo/tests/AGENTS.md)
+for that skill's test tiers and its harness eval.
 
 ## Commits, releases, and merging
 
@@ -150,50 +85,27 @@ cases skip even under a bare repo-wide `pytest`. `create-repo`'s is documented i
   high-level review sees the checks it switched off. Deliberately **not** a
   required check: it skips fork PRs (read-only token, no comment), and a required
   context that never reports would block them forever.
-- **PRs follow the template.** `.github/pull_request_template.md` asks for a
-  terse **What** (the behavior change) and **Why** (its driver and impact), with
-  an optional **Additional info** section — describe the change and its driver,
-  not a walkthrough of the diff. It becomes the squash commit body.
-- **Releases are automated, and the repo releases *on merge*.** On push to
-  `main`, semantic-release analyses the commits since the last tag and, when
-  warranted, publishes a GitHub Release + tag (`.releaserc.json`). It does not
-  commit back to `main`, so it needs no bypass token. Nothing batches behind a
-  release train, so the merged commit *is* the released commit: per `ci.md`'s
-  rule the broader sweep runs at **merge-to-main** (`check-all`, which `release`
-  depends on) and no later job re-gates that tree — the fact a later reader needs
-  to tell a legitimate sweep from a duplicate.
+- **The repo releases *on merge*.** Nothing batches behind a release train, so the
+  merged commit *is* the released commit. The broader sweep therefore runs at
+  **merge-to-main** and no later job re-gates that tree — the fact a later reader
+  needs to tell a legitimate sweep from a duplicate. semantic-release never commits back
+  to `main`, so give it no bypass token.
 
 ## Project graph
 
-The map, the uniform target names, the promoted tiers and the named inputs
-holding cross-project edges in place are in
-[`docs/project-graph.md`](docs/project-graph.md). Two rules belong here because
-breaking either is silent: **`just check` fans out over `format-check lint
-validate smoke test`, then its `budgets` dependency over `budgets budgets-host`,
-and nothing else** (the expensive tiers use their own names, `skilltest`,
-`lint-llm` and `external`, so the gate cannot reach them — `tests/project-graph/`
-catches an addition), and **a target reading a file outside its project needs a
-named input in `nx.json`**, or a cached pass outlives an edit to that file.
+Why the projects are split as they are, and the named inputs holding cross-project
+edges in place, are in [`docs/project-graph.md`](docs/project-graph.md). One rule
+belongs here because breaking it is silent: **a target reading a file outside its project needs a named
+input in `nx.json`**, or a cached pass outlives an edit to that file.
 
 ## Invariants (non-negotiable)
 
-- **Runtime independence.** A skill's bundled scripts run in *consuming* repos,
-  where none of this repo's authoring tooling exists. They must not depend on
-  Nx, the repo-root `pyproject.toml`/`uv.lock`/`package.json`/`bun.lock`,
-  asdf, direnv, or imports from `skills/`/`tools/`. Python skill scripts are
-  self-contained via PEP 723 (`uv run --script`); JS skill scripts use Node
-  built-ins; only a skill with its own `package.json` may use bun. (This repo
-  provisions its *own* dev toolchain via asdf/`.tool-versions` — separate from
-  this rule, which is that portable skill scripts must not *assume* such a
-  manager, since consuming repos may not have one.)
-- **SKILL.md frontmatter.** `name`, `description`, `compatibility` are required;
-  `name` equals the directory basename and matches `^[a-z0-9]+(?:-[a-z0-9]+)*$`;
-  `description` is trigger-oriented ("Use when ...").
+- **Runtime independence.** A skill's bundled scripts run in *consuming* repos, where
+  none of this repo's authoring tooling exists, so they never depend on it, Nx
+  included. What that rules out, and how a script meets it, is in
+  [Runtime independence](docs/authoring-skills.md#runtime-independence-hard-rule).
 - **Strict gate, no warnings-only.** A diagnostic is an error or is suppressed
   with a documented, tracked rationale.
-- **Nx orchestrates, and never ships.** The graph is mandatory and the gate runs
-  through it, but no script under `skills/**/scripts/` may invoke Nx — consumers
-  of a skill never run it. Keep skill project naming `<scope>-<name>`.
 - Never commit secrets, credentials, PHI, PII, or customer data.
 
 ## Scripts and output are context

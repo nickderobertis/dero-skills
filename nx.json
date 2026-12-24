@@ -34,6 +34,21 @@
       "{workspaceRoot}/justfile",
       "{workspaceRoot}/scripts/setup-llmlint.sh"
     ],
+    "llmlintRules": [
+      "{workspaceRoot}/llmlint.yml",
+      "{workspaceRoot}/oneharness.toml",
+      "{workspaceRoot}/skills/bootstrap/create-repo/assets/llmlint/**/*",
+      "{workspaceRoot}/.github/ci-tool-versions"
+    ],
+    "llmlintCasesRunner": [
+      "{workspaceRoot}/tests/llmlint-cases/**/*",
+      "{workspaceRoot}/justfile",
+      "{workspaceRoot}/nx.json",
+      "{workspaceRoot}/package.json",
+      "{workspaceRoot}/bun.lock",
+      "{workspaceRoot}/scripts/setup-llmlint.sh",
+      "{workspaceRoot}/skills/bootstrap/create-repo/tests/llmlint_isolation.py"
+    ],
     "repoBaseline": [
       "{workspaceRoot}/skills/bootstrap/create-repo/scripts/check_repo_baseline.py",
       "{workspaceRoot}/justfile",
@@ -164,6 +179,9 @@
       "cache": false
     },
     "lint-llm": {
+      "cache": false
+    },
+    "llmlint-cases": {
       "cache": false
     }
   }

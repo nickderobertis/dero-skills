@@ -1,0 +1,24 @@
+{
+  "name": "llmlint-cases-runner",
+  "root": "tests/llmlint-cases/runner",
+  "projectType": "library",
+  "tags": ["type:e2e", "lang:python"],
+  "targets": {
+    "format": {
+      "command": "uv run ruff format tests/llmlint-cases/runner"
+    },
+    "format-check": {
+      "command": "uv run ruff format --check tests/llmlint-cases/runner"
+    },
+    "lint": {
+      "command": "uv run ruff check tests/llmlint-cases/runner"
+    },
+    "test": {
+      "metadata": {
+        "description": "The runner's journeys. llmlint: ignore-file[external_service_suite_stays_out_of_the_affected_tier] one journey runs the installer's real `uv tool install` and fetches the published example commits, because the merge path's `check` must prove a clean clone can run the cases; its inputs are only the runner, the cases, the rules, the pins and the installer, and warm caches leave index lookups."
+      },
+      "command": "uv run pytest tests/llmlint-cases/runner",
+      "inputs": ["default", "llmlintRules", "llmlintCasesRunner"]
+    }
+  }
+}

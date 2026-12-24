@@ -20,7 +20,6 @@ from test_check_repo_baseline_fleet import (
     CI_DIR_HOOK_SETTINGS,
     DOGFOOD_WORKFLOW,
     FLEET_GATES,
-    LITERAL_TEMPLATES_AGENTS,
     NOTIGNORED_ACTION_MANIFEST,
     POETRY_MANIFEST,
     PROVISIONS_JUST,
@@ -44,6 +43,19 @@ def run_checker(repo: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
+# An AGENTS.md from when the baseline asked for the stack: it still passes, whatever
+# the section holds.
+RECORDED_STACK_AGENTS = """\
+# AGENTS
+
+## Stack and composition
+
+- Product shape: web-app
+- References composed: `shapes/web-app.md` + `languages/typescript.md` + `ci.md`.
+- Excluded, and why: <optional tooling that did not fit>
+"""
+
+
 def fleet_repo(root: Path, *, in_git: bool = True) -> Path:
     """One repository carrying every fleet shape, each written as the fleet has it."""
     root.mkdir()
@@ -54,7 +66,7 @@ def fleet_repo(root: Path, *, in_git: bool = True) -> Path:
     repo = make_repo(
         root,
         justfile=justfile,
-        composition=LITERAL_TEMPLATES_AGENTS,
+        agents=RECORDED_STACK_AGENTS,
         settings=CI_DIR_HOOK_SETTINGS,
         notignored=DOGFOOD_WORKFLOW,
         oneharness=False,

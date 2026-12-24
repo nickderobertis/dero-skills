@@ -4,28 +4,14 @@ Nx owns *running* targets; each `project.json` owns what its targets do. The
 split is by **test tier** and by **cost**, per the create-repo skill's
 `references/project-graph.md` and `references/languages/python.md`.
 
-| Project | Root | Targets |
-| --- | --- | --- |
-| `authoring-tools` | `tools/` | `format` `format-check` `lint` `validate` `test` |
-| `hook-setup-e2e` | `tests/hooks/` | `format` `format-check` `lint` `test` |
-| `authoring-scripts` | `scripts/` | `lint` |
-| `consumer-bootstrap` | `consumer-bootstrap/` | `lint` |
-| `bootstrap-create-repo` | `skills/bootstrap/create-repo/` | `format` `format-check` `lint` `validate` `smoke` `test` |
-| `bootstrap-create-repo-e2e` | `.../create-repo/tests/e2e/` | `format` `format-check` `lint` `test` |
-| `bootstrap-create-repo-coverage-units` | `.../create-repo/tests/coverage-units/` | `format` `format-check` `lint` `test` |
-| `bootstrap-create-repo-lockstep-release` | `.../create-repo/tests/lockstep-release/` | `format` `format-check` `lint` `test` |
-| `bootstrap-create-repo-skilltest` | `.../create-repo/tests/skilltest/` | `format` `format-check` `lint` **`skilltest`** |
-| `bootstrap-create-repo-external` | `.../create-repo/tests/external/` | `format` `format-check` `lint` **`external`** |
-| `project-graph-e2e` | `tests/project-graph/` | `format` `format-check` `lint` `test` |
-| `llmlint-tier` | `tests/llmlint/` | `format` `format-check` `lint` `validate` `test` **`lint-llm`** |
-| `repo-baseline` | `tests/baseline/` | `format` `format-check` `lint` `test` |
+`bunx nx show projects` prints the projects, and `bunx nx show project <name>` one
+project's root and targets. This page keeps what those do not show: the reasons.
 
 `project-graph-e2e` covers this seam from both sides: `test_project_graph.py`
 asserts what `nx affected` selects, and `test_command_surface.py` drives the real
 `just` to assert what the recipes ask Nx for (the tier, the merge base, and the
 boundary refusals).
 
-What is not obvious from the table:
 
 - **Target names are uniform, and that is what makes one root recipe cover the
   repo.** `format` formats in place, `format-check` verifies, `lint` fails on
@@ -36,15 +22,20 @@ What is not obvious from the table:
   the budget domains' `budgets budgets-host` — nothing else. No project declares
   a budget target yet; the `nx.json` defaults key a cached `budgets` on the
   `onebudgetspecRelease` input (the uv pin), since this Nx reads no `bun.lock`.
-- **The three bold targets are the promoted tiers.** `skilltest` drives a real
-  ~20-30 minute harness bootstrap; `lint-llm` drives a judged model; `external`
-  installs from the npm registry. All three leave
+- **Four targets are promoted out of the gate.** `skilltest` drives a real
+  ~20-30 minute harness bootstrap; `lint-llm` and `llmlint-cases` drive a judged
+  model; `external` installs from the npm registry. All four leave
   the affected tier *unconditionally* because of what they contact
   (`ci.md`), not because of how long they take — so their names are absent from
   the gate's fan-out, and `llmlint-tier` depends on nothing, which is what keeps
   a change elsewhere in the graph from reaching it. `tests/project-graph/`
   asserts these properties against the real `nx` binary; do not weaken them by
   adding any of those names to `just check`.
+- **The rule cases and their runner are two projects.** Nx selects a project, not a
+  target, when a file its inputs name changes. The runner's suite reads the justfile
+  and the installer, so on one project an edit to either would buy a judged run. The
+  judged project's only inputs are its cases and `llmlintRules`: the rule fragments,
+  `llmlint.yml`, `oneharness.toml` and the tool pins.
 - **The nested projects under the skill are deliberate.** Nx assigns each file to
   the project with the longest matching root, so `tests/e2e/`,
   `tests/coverage-units/`, `tests/lockstep-release/`, `tests/skilltest/` and `tests/external/` own their
@@ -57,7 +48,8 @@ What is not obvious from the table:
   `repoBaseline` attaches this repo's root configuration (justfile, workflows,
   `AGENTS.md`, every `project.json`) to the audit that reads it, and
   `llmlintTier` attaches `llmlint.yml` and the rule fragments to the tier they
-  configure, `commandSurface` attaches the root `justfile` and `package.json` to
+  configure, `llmlintCasesRunner` attaches the cases, the recipe, the installer and the
+  isolated host the runner's suite drives, `commandSurface` attaches the root `justfile` and `package.json` to
   the suite that drives the recipes and guards the gate's one target list,
   `oneharnessRelease` attaches the root `pyproject.toml` and `uv.lock` — where
   the `oneharness-cli` bound lives — to the create-repo e2e tier that parses the

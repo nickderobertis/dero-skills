@@ -11,16 +11,18 @@ composed plan carries before any shape/language/cross-cutting items are added.
 - **Agent layer first.** `AGENTS.md` (terse, always-loaded context), `CLAUDE.md`
   symlinked to it, and a narrow `.claude/settings.json` allowlist — laid down
   before the rest so the build runs with fewer approval prompts.
-- **Don't point at context that's already loaded.** The harness auto-loads every
+- **Point at loaded context only to add something.** The harness auto-loads every
   `AGENTS.md`/`CLAUDE.md` colocated with, or in an ancestor of, the files in scope,
   and every markdown doc reachable from one of those by reference (directly, or
-  nested through other docs) is thereby surfaced as available to load. Within that
-  set, don't redirect the reader to a file already present: a nested `AGENTS.md`
+  nested through other docs) is thereby surfaced as available to load. A pointer to a
+  file in that set earns its place by saying what the reader does not have: the point
+  in this routine at which to run a shared procedure ("then check the files you
+  touched as the `release` skill's `## Check your finished change` says"), or the
+  particular section this step needs. One that adds neither — a nested `AGENTS.md`
   saying "see the root `AGENTS.md`", or a referenced doc pointing back at the parent
-  that linked it, is dead weight that rots when the target moves. State the rule
-  where it belongs and let the layering do the rest. Introducing a genuinely new
-  resource (not yet reachable here) is fine; so is a plain note about a file's role
-  (e.g. that `CLAUDE.md` is a symlink of `AGENTS.md`).
+  that linked it — is dead weight that rots when the target moves. Introducing a
+  genuinely new resource (not yet reachable here) is fine; so is a plain note about a
+  file's role (e.g. that `CLAUDE.md` is a symlink of `AGENTS.md`).
 - **One command surface.** A `just` recipe set (`bootstrap`, `check`, `test`,
   `lint`, `format`, `upgrade`) with real bodies; `just bootstrap` works from a
   clean clone and `just check` is the full gate.
@@ -66,9 +68,12 @@ composed plan carries before any shape/language/cross-cutting items are added.
   every external input is validated at its trust boundary before use; and every
   grant (the agent allowlist, a CI token, a service role) is least-privilege.
   Hold these at gate level, the same as the strict gate and real e2e.
-- **Compose deliberately and record it.** Build the repo up from the reference
-  pieces and write the decision into the AGENTS.md "Stack and composition"
-  section so it is auditable, not silently skipped.
+- **Compose deliberately, and keep inventories out of `AGENTS.md`.** Build the repo
+  up from the reference pieces. `llmlint.yml` names those references, `nx show
+  projects` prints the projects and `just --list` the recipes, so `AGENTS.md` lists
+  none of them. It holds what no tool shows: the constraints, and any optional tool or
+  layout left out on purpose, with the reason. The non-negotiable invariants are never
+  left out.
 - **Record the user's design decisions at their scope.** A highly important
   constraint goes in the `AGENTS.md` at its scope; every other durable design
   decision goes in a `DESIGN.md` nested where the decision applies — only what a
@@ -81,9 +86,9 @@ composed plan carries before any shape/language/cross-cutting items are added.
 
 - [ ] **Agent layer.** `AGENTS.md` exists; `CLAUDE.md` is a symlink to it (not a
   copy); `.claude/settings.json` has a narrow allowlist.
-- [ ] **Composition recorded.** `AGENTS.md` has a filled-in "Stack and
-  composition" section naming the product shape, the language(s), the references
-  composed, and what was excluded and why — no `<...>`/`TODO` placeholders left.
+- [ ] **Decisions, not inventories.** `AGENTS.md` states the constraints no tool
+  shows, and the reason for any optional tool or layout left out on purpose. It lists
+  no references, projects or recipes, and holds no `<...>`/`TODO` placeholders.
 - [ ] **Security baseline.** No secret, credential, or key is committed (values
   live in a secret store, referenced by name); external inputs are validated at
   the trust boundary; and grants — the `.claude` allowlist, the CI token, service

@@ -44,81 +44,42 @@ follow-ups (see "After the main task").
    repeatable — not "works on my machine." A clean base and a reproducible
    environment are usually how the user's feature ships with a low error rate.
 
-## Stack and composition
-
-How this repo was built up from the create-repo reference pieces. Record the
-decision so the next maintainer can see why the tooling is what it is — and so
-the choice was made deliberately rather than skipped.
-
-- **Product shape:** <cli / web-app / nextjs / library / skills-repo /
-  asdf-plugin / ...>
-- **Language(s):** <python / typescript / rust / bash / ...>
-- **References composed:** <the plan composer prints this line — e.g. `base.md,
-  project-graph.md, shapes/cli.md, languages/python.md, ci.md, llmlint.md`.
-  `base.md`, `project-graph.md`, `ci.md`, and `llmlint.md` are in every
-  composition; the shape, language(s), and intersections are this repo's.>
-- **Projects in the graph:** <the units the repo is split into and why — each
-  deliverable, plus the test tiers and the expensive/external-service suites that
-  are projects of their own so an unrelated change cannot reach them. Every repo
-  here is a monorepo with an Nx project graph, even with one deliverable.>
-- **Excluded, and why:** <optional tooling/layout that did not fit — asdf,
-  direnv, `src` layout, a release pipeline — each with a one-line rationale.
-  The non-negotiable invariants (strict gate, e2e of real journeys, CI that
-  proves the artifact, the project graph) are never excluded.>
-
 ## Command surface
 
-Use the `just` recipes; do not hand-roll equivalent commands. Each one
-delegates to the Nx project graph (`nx affected` / `nx run-many`) rather than
-looping over projects, and each project declares what its own targets do.
+Use the `just` recipes (`just --list`); do not hand-roll equivalent commands. New work
+becomes a target of the project it belongs to (`nx show projects`), never a loop over
+projects in a recipe.
 
-- `just bootstrap` — set up from a clean clone.
-- `just check` — full quality gate (format, lint, type check, tests incl. e2e),
-  run as the **affected tier**: the projects this change can reach, keyed off an
-  explicitly derived merge base. Must pass before any commit or PR.
-- `just check all` — the **broader tier**: one full sweep over every project. CI
-  runs it at the single lifecycle point recorded below; run it locally when a
-  change (an upgrade, a shared config edit) reaches further than the affected set
-  suggests.
-- `just test` / `just lint` / `just format` — individual gate steps.
-- `just test-e2e` — the e2e tier on its own, for iterating; `just check` runs it
-  last, at the same tier, so e2e is gated on every change.
-- `just upgrade` — upgrade dependencies, then re-run the gate as a full sweep.
-- `just lint-llm` / `just lint-llm-diff` / `just lint-llm-validate` — the
-  LLM-judge tier (llmlint), separate from `check` and non-deterministic; config in
-  `llmlint.yml`. `lint-llm` runs on demand locally; `lint-llm-diff` is the
-  blocking, diff-scoped PR check; `lint-llm-validate` is the deterministic,
-  model-free gate (config + ignore directives + version bumps) CI runs first.
-  `just setup-llmlint` installs the llmlint toolchain at the
-  `.github/ci-tool-versions` pin into the gitignored `.tools/llmlint/` (never the
-  shared `~/.local/bin`; recipes run it by path); `just session-setup`
-  provisions the session's dev toolchain (ensures `just`, then runs setup-llmlint)
-  and is what the `SessionStart` hook runs so a fresh web/cloud session is ready.
+- `just check`, the **affected tier**, must pass before any commit or PR.
+- Run `just check all`, the **broader tier**, when a change such as an upgrade or a
+  shared config edit reaches further than the affected set suggests.
+- Run the e2e tier on its own only to iterate; it never replaces `just check`.
+- The llmlint tier is judged by a model, so it stays out of `just check` and still
+  blocks the PR. Run its diff-scoped recipe before you push.
+
+## Excluded on purpose
+
+<Optional tooling or layout that did not fit — asdf, direnv, `src` layout, a release
+pipeline — each with its reason. Remove this section when nothing was left out. The
+non-negotiable invariants (strict gate, e2e of real journeys, CI that proves the
+artifact, the project graph) are never excluded.>
 
 ## Commits, releases, and merging
 
-How changes land on the protected default branch. Set these on the GitHub repo
-with `gh` (see the create-repo skill's `references/ci.md`); record the model here
-so it is auditable and re-appliable.
+The merge settings live on the GitHub repo, where no file shows them:
+`setup_github_governance.py --verify` in the create-repo skill compares them with
+`.github/governance.json`.
 
-- **Squash-merge only, via PR, with auto-merge.** The default branch is
-  protected: merge commits and rebase-merging are disabled, so one PR is one
-  squash commit whose subject is the PR title. Open a PR and queue it with
-  `gh pr merge --auto --squash`; it merges itself once every required check is
-  green. Merged head branches auto-delete. Admins may bypass in a break-glass.
-- **All gating checks are required.** Branch protection requires every CI status
-  check that gates correctness — including the full-e2e gate job (`just check`),
-  the `llmlint` LLM-judge job (separate from `check`), and any others — plus
-  linear history, conversation resolution, and no force-push / branch-deletion.
+- **Squash-merge only, via PR, with auto-merge.** The PR title becomes the squash
+  commit's subject and its description the body. Queue it with `gh pr merge --auto
+  --squash`; it merges itself once every required check is green.
+- **A new check that gates correctness is made required in the same change**, or
+  auto-merge lands a PR past it.
 - **The broader gate tier runs at <merge-to-main / release-prep>.** <Which one
   follows from the release model: a repo that releases on merge sweeps at
   merge-to-main and re-gates nothing afterwards; a repo that batches releases
   sweeps at release-prep and leaves merge-to-main on the affected tier. Each
   commit is gated once per tier. See the skill's `references/ci.md`.>
-- **PRs follow the template.** `.github/pull_request_template.md` asks for a
-  terse **What** (the behavior change) and **Why** (its driver and impact), with
-  an optional **Additional info** section — describe the change and its driver,
-  not a walkthrough of the diff. It also becomes the squash commit body.
 - **Releases (when applicable).** <Describe the release model, or remove this
   bullet. If the repo publishes, say what drives a release — e.g. Conventional
   Commits + semantic-release / release-plz on push to the default branch — and
@@ -132,63 +93,34 @@ so it is auditable and re-appliable.
 
 ## Invariants (non-negotiable)
 
-- The quality gate is strict: no warnings-only mode. A diagnostic is either an
-  error or suppressed with a documented, tracked rationale.
-- **Tests are realistic, not mocked, and complete, not minimal.** E2E drives the
-  real artifact across real boundaries. Proof is proportionate to the change per
-  the [create-repo base rules](https://github.com/nickderobertis/dero-skills/blob/main/skills/bootstrap/create-repo/assets/llmlint/base.llmlint.yml),
-  the authoritative criterion including its one-off and stated-cost exemptions
-  (see "Tests are context engineering").
-- Validate all external / IO inputs at trust boundaries.
+- A gate's bar is lowered only with the reason written here, such as a coverage
+  threshold under 95%.
 - Keep the artifact portable across the supported platform matrix.
-- **Security is gate-level.** Do not commit secrets, credentials, PII, or
-  customer data (values live in a secret store, referenced by name); keep every
-  grant — the agent allowlist, the CI token, service roles — least-privilege.
-
-## Scripts and output are context
-
-- Every script you add should be quiet on success — a single line or nothing.
-- On failure, print the exact error and a concrete suggested next action.
-- Treat all command output as context the next agent has to read: maximize
-  signal, minimize noise.
+- Never commit secrets, credentials, PII, or customer data.
 
 ## Tests are context engineering
 
-This is an agent-driven repo: the test suite is the *only* QA loop — no human
-clicks through features — so it is how you and the next agent see whether things
-work. Realism and coverage are a rule, not a preference (see Invariants).
+Agents drive this repo and no human clicks through features, so the suite is how you
+and the next agent see whether things work.
 
-- **Never mock the layer under test.** An "e2e" that mocks the network, files,
-  subprocess, or the entry point proves the mock, not the product. Drive the real
-  artifact across real boundaries the way a user does (CLI as a subprocess
-  asserting exit code/stdout/stderr; a real local server/DB; real temp files).
-  Mock only a genuinely external third party you can't run, and say which.
-- **A green mocked suite is worse than none** — false confidence the next agent
-  builds on, breaking in production where no human watches.
-- **A test driving the real `gh` at a fake host, or with no token for its target,
-  sets `DBUS_SESSION_BUS_ADDRESS=disabled:`.** Otherwise `gh` asks the keyring, and on
-  Linux that leaves a session bus daemon behind ([the triggers, the remedy and the trap](https://github.com/nickderobertis/dero-skills/blob/main/skills/bootstrap/create-repo/references/ci.md#tests-that-drive-the-real-gh)).
-  Tests only: a developer whose login lives in a keyring needs the bus for a real `gh` call.
-- **Done means complete, not minimal:** for journeys owing e2e under
-  the criterion linked in Invariants, cover happy path *and*
-  failure/recovery — not one smoke test.
-- **Coverage is a floor, not the target:** line coverage is satisfiable with
-  mocks that prove nothing. Chase real journeys; let the number follow.
-- **The suite is the source of truth for what's covered:** changes land with the
-  proportional proof required by the criterion linked in Invariants.
-  Name a journey here only when it is a non-obvious contract the suite alone
-  wouldn't make clear — don't mirror the test list.
-- **A cost figure is a budget, never a test assertion; a wall-clock bound never tells two behaviours apart** (wait on the event). Time-feature contracts, exact counts, absent operations and product-enforced limits stay test assertions.
-  A budget is an outcome the product owner tracks, finer figures its reported breakdown ([when a requirement is a budget](https://github.com/nickderobertis/dero-skills/blob/main/skills/bootstrap/create-repo/references/tools/onebudgetspec.md#when-is-a-requirement-a-budget)).
+- The [create-repo base rules](https://github.com/nickderobertis/dero-skills/blob/main/skills/bootstrap/create-repo/assets/llmlint/base.llmlint.yml)
+  decide which changes owe an end-to-end test and what counts as one. Read
+  `changed_behavior_has_e2e` there before you decide that a change owes none.
+- Chase real journeys and let the coverage number follow: mocks can satisfy it and
+  prove nothing.
+- Mock only a third party you cannot run, and say which.
+- Name a journey here only when it is a non-obvious contract the suite alone would not
+  make clear.
+- Before a test drives the real `gh` at a fake host, or with no token for its target, read
+  [how it leaves a session bus behind](https://github.com/nickderobertis/dero-skills/blob/main/skills/bootstrap/create-repo/references/ci.md#tests-that-drive-the-real-gh).
+- Before a test asserts a number, read [when a requirement is a budget](https://github.com/nickderobertis/dero-skills/blob/main/skills/bootstrap/create-repo/references/tools/onebudgetspec.md#when-is-a-requirement-a-budget).
 
 ## Keeping the allowlist current
 
-- The agent command allowlist lives in `.claude/settings.json`; the tool
-  enforces it, so this file does not restate "follow the allowlist."
-- Your job is to keep it current: when a new routine command becomes part of the
-  normal build/test/release workflow, add it to the allowlist instead of
-  re-approving it every session. Keep it narrow — prefer allowlists over deny
-  lists, and leave dangerous operations out unless they are genuinely required.
+When a new routine command joins the workflow, add it to the allowlist in
+`.claude/settings.json` instead of re-approving it every session. Keep the list narrow:
+prefer allowlists over deny lists, and leave dangerous operations out unless they are
+genuinely required.
 
 ## Conventions
 
