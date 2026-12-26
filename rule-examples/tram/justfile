@@ -1,0 +1,4 @@
+# The gate: a change merges only when this passes.
+check:
+    uv run pytest
+    bunx tsc --noEmit
