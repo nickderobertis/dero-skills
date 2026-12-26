@@ -1,4 +1,7 @@
-"""Print the parcels that are late, for the evening's scheduled run."""
+"""Print the parcels that are late, for the evening's scheduled run.
+
+Exits with 3 when the list is empty, so the scheduler can tell a day without parcels.
+"""
 
 import json
 import logging
@@ -14,13 +17,18 @@ log = logging.getLogger("report_late")
 def main(store: Path) -> int:
     parcels_file = store / "parcels.json"
     if not parcels_file.is_file():
-        print(f"no parcels at {parcels_file}; run the export", file=sys.stderr)
+        print(
+            f"no parcel list at {parcels_file}; run the evening export first",
+            file=sys.stderr,
+        )
         return 1
     parcels = json.loads(parcels_file.read_text(encoding="utf-8"))
+    if not parcels:
+        return 3
     oldest_on_time = time.time() - LATE_AFTER_SECONDS
     late = [p["id"] for p in parcels if p["sent_at"] and p["sent_at"] < oldest_on_time]
-    log.info("read %d parcels", len(parcels))
-    print("Late:", ", ".join(late))
+    log.info("checked %d parcels for lateness", len(parcels))
+    print("Parcels sent over three days ago:", ", ".join(late))
     return 0
 
 
