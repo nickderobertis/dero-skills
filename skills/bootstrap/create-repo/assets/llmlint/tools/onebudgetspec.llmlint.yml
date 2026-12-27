@@ -14,7 +14,7 @@
 #
 # Version classification and consumer pinning: see references/llmlint.md
 # ("Fragment versioning").
-version: 1.1.1
+version: 1.2.0
 
 rules:
   # The terms of base's `agents_md_durable_and_terse` and
@@ -135,8 +135,9 @@ rules:
       or money at a realistic workload — or tells two behaviours apart by elapsed
       time ("returned within 2 s, so it did not wait") rather than asserting the
       observable event. true otherwise, including a configured timeout, deadline
-      or backoff asserted near its value, an exact count of an action, the
-      absence of an operation, a limit the product itself enforces, and a timeout
+      or backoff asserted near its value or between two bounds, an exact count of
+      an action, the absence of an operation, a limit the product itself enforces,
+      a floor that only tells real content from an empty answer, and a timeout
       that only guards against a hang.
     files:
       include:

@@ -15,8 +15,9 @@ Language-level conventions for shell-script repos. Combine with a product shape
   "Splitting the suite" below). Shell is the case most likely to justify lowering or
   dropping the bar (coverage tooling is coarser here); when you do, record the
   reason in `AGENTS.md` rather than silently skipping it.
-- **Robustness.** `set -euo pipefail`; quote expansions; handle network and
-  filesystem failures gracefully rather than assuming success.
+- **Robustness.** `set -euo pipefail` (`set -eu` in a POSIX `sh` script); quote
+  expansions; handle network and filesystem failures, or leave them to end the script
+  under `set -e`, and never hide one or carry on past it.
 - **Command mapping.** The root recipes delegate to the orchestrator, which runs
   the per-project targets named below.
   - `just check` -> `nx affected -t format lint test` plus the repo-level
@@ -109,8 +110,8 @@ every language.
   `kcov`/`bashcov` — on the merged report once the suite spans projects — or a
   documented lower bar in `AGENTS.md` (shell is the most likely case to justify
   lowering it), still enforced.
-- [ ] **Robustness.** `set -euo pipefail`, quoted expansions, and explicit
-  handling of network/filesystem failures.
+- [ ] **Robustness.** `set -euo pipefail` (`set -eu` in a POSIX `sh` script), quoted
+  expansions, and every network/filesystem failure handled or left to end the script.
 - [ ] **CI matrix.** CI runs across the supported OSes and proves the scripts
   end-to-end, not just that they parse.
 - [ ] **Projects without a workspace primitive.** Each shell project has a

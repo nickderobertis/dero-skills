@@ -17,8 +17,9 @@ composed plan carries before any shape/language/cross-cutting items are added.
   nested through other docs) is thereby surfaced as available to load. A pointer to a
   file in that set earns its place by saying what the reader does not have: the point
   in this routine at which to run a shared procedure ("then check the files you
-  touched as the `release` skill's `## Check your finished change` says"), or the
-  particular section this step needs. One that adds neither — a nested `AGENTS.md`
+  touched as the `release` skill's `## Check your finished change` says"), the
+  particular section this step needs, or the source of a statement made beside it. One
+  that adds none of these — a nested `AGENTS.md`
   saying "see the root `AGENTS.md`", or a referenced doc pointing back at the parent
   that linked it — is dead weight that rots when the target moves. Introducing a
   genuinely new resource (not yet reachable here) is fine; so is a plain note about a
@@ -39,7 +40,8 @@ composed plan carries before any shape/language/cross-cutting items are added.
   it after the change lands — gets a committed realistic test. One-off code that
   says so at its site, and durable code whose site names why a test would cost
   more than it protects and what proved it instead, owe none; a
-  behavior-preserving edit owes none. `changed_behavior_has_e2e` is the
+  behavior-preserving edit, or one to the wording alone of a label, message or log
+  line, owes none. `changed_behavior_has_e2e` is the
   authoritative criterion.
   Test as close as possible to what the user does — exercise the software through its real interface (the
   CLI as a command, an HTTP route as a request, the public API as a caller, the
@@ -65,7 +67,8 @@ composed plan carries before any shape/language/cross-cutting items are added.
   fact restated across it.
 - **Security is a baseline invariant, not a follow-up.** Secrets never enter the
   tree — they live in the platform's secret store and are referenced by name;
-  every external input is validated at its trust boundary before use; and every
+  every external input is validated at its trust boundary before use, save the test
+  and script inputs `boundary_inputs_validated` exempts; and every
   grant (the agent allowlist, a CI token, a service role) is least-privilege.
   Hold these at gate level, the same as the strict gate and real e2e.
 - **Compose deliberately, and keep inventories out of `AGENTS.md`.** Build the repo
