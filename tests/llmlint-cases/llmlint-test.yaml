@@ -8,3 +8,5 @@ instructions:
   # Today's instruction files stay out, so an example holds on its own words. An
   # instruction file the example commit itself adds is still kept.
   ignore: ["**/AGENTS.md", "**/CLAUDE.md"]
+  # The web fragments' config goes with the web examples, where their cases need it.
+  map: { tests/llmlint-cases/web/llmlint.yml: rule-examples/allotments/web }

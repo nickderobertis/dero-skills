@@ -1,0 +1,16 @@
+schema_version: 1
+cases:
+  - name: comments-narrate-the-code
+    commit: 7f88ef9d271b34024f1f1e6e6b1950ae35e1c936
+    base: 56eee88379ae64a2a53e331a9a658566567f0af5
+    subject: "feat: count the trams on each line"
+    expect:
+      - { rule: comments_earn_their_place, result: fail }
+
+  # Permitted: reasons that name a date, a ticket and an approach that did not work.
+  - name: comments-give-dated-reasons
+    commit: d756d1e3b117c39778645cc82badea134741d000
+    base: 7f88ef9d271b34024f1f1e6e6b1950ae35e1c936
+    subject: "feat: put the departures in the order the board shows"
+    expect:
+      - { rule: comments_earn_their_place, result: pass }

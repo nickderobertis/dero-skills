@@ -1,0 +1,24 @@
+schema_version: 1
+cases:
+  - name: name-hides-a-deletion
+    commit: 88423808bff6690b34bc6c42c7295646c3edfdbe
+    base: d756d1e3b117c39778645cc82badea134741d000
+    subject: "feat: check the passes at the gate"
+    expect:
+      - { rule: names_match_behavior, result: fail }
+
+  # Permitted: names that could be more exact and mislead nobody.
+  - name: names-plain-but-inexact
+    commit: 3c9e960140c21e4ec42f2bbc4dc08e533efa7542
+    base: 88423808bff6690b34bc6c42c7295646c3edfdbe
+    subject: "feat: read the timetable of a line"
+    expect:
+      - { rule: names_match_behavior, result: pass }
+
+  # Permitted: names a framework and a ticket machine's format set.
+  - name: names-set-from-outside
+    commit: 3f4f6bd34afd5e9b1515bc0291d0c5c89b17695a
+    base: 3c9e960140c21e4ec42f2bbc4dc08e533efa7542
+    subject: "feat: remove the expired passes with a command"
+    expect:
+      - { rule: names_match_behavior, result: pass }

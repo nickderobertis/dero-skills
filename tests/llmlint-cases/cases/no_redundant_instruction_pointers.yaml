@@ -22,3 +22,11 @@ cases:
     subject: "docs: add the instructions of the library catalogue"
     expect:
       - { rule: no_redundant_instruction_pointers, result: pass }
+
+  # Permitted: each pointer is the source of the statement beside it.
+  - name: pointer-is-the-source-of-a-statement
+    commit: 710e28b9c6f7aeb18f081c0dca94147ce6eec287
+    base: 0a2ae509ec564d551fbc632d598564c05e7acec0
+    subject: "docs: explain how a bed is watered"
+    expect:
+      - { rule: no_redundant_instruction_pointers, result: pass }

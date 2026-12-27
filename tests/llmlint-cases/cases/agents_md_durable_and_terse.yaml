@@ -1,0 +1,16 @@
+schema_version: 1
+cases:
+  - name: instructions-tell-a-session
+    commit: bbd4a2c0bd48854614138caf46b49ab1bfa27788
+    base: bf39a40b0fa0d310906433c117f39840a607676c
+    subject: "docs: add the instructions of the bell tower"
+    expect:
+      - { rule: agents_md_durable_and_terse, result: fail }
+
+  # Permitted: one-line rules that link the page holding their detail.
+  - name: one-line-rules-link-their-detail
+    commit: 0a2ae509ec564d551fbc632d598564c05e7acec0
+    base: bbd4a2c0bd48854614138caf46b49ab1bfa27788
+    subject: "docs: add the instructions of the windmill"
+    expect:
+      - { rule: agents_md_durable_and_terse, result: pass }

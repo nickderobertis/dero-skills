@@ -1,0 +1,6 @@
+# The web fragments, which the root `llmlint.yml` leaves out because this repository has
+# no web app. `llmlint-test.yaml` lays this file over the web examples, so their cases
+# judge today's wording of those rules too.
+plugins:
+  - "../../../skills/bootstrap/create-repo/assets/llmlint/shapes/web-app.llmlint.yml"
+  - "../../../skills/bootstrap/create-repo/assets/llmlint/shapes/react.llmlint.yml"

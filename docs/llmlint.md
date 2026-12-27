@@ -117,6 +117,9 @@ llmlint-cases run` judges them. Both take case names or globs. To add a case:
 2. **Make it hold on its own words.** This repository's instruction files are left out of
    the judged tree, so an example about loaded instructions adds its own `AGENTS.md`. Its
    paths must match the rule's `files`.
+   An example for a `react` or `web-app` rule goes under `rule-examples/allotments/web`,
+   the one place judged with those fragments: `tests/llmlint-cases/web/llmlint.yml` loads
+   them, and the settings lay it there.
 3. **Name it** in the rule's file under `tests/llmlint-cases/cases/`, with one rule in
    `expect:`. A path the rule must never see expects `relevant: false`.
 4. **See it detect the fault.** Run it with the rule as it was before the correction, and
