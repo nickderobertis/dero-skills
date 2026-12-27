@@ -4,6 +4,7 @@ version: 1.3.0
 
 rules:
   - name: secrets_stay_server_side
+    # llmlint: ignore[description_yields_clear_verdict] the sentence before the false clause names what may cross, so a token or link it admits is not a secret reachable from client code; anything else still is.
     description: |
       true when secrets and privileged data access stay in server-only code and only
       non-sensitive data crosses to the client. These may cross to the person they are

@@ -4,6 +4,7 @@ version: 1.4.0
 
 rules:
   - name: robust_shell
+    # llmlint: ignore[description_yields_clear_verdict, description_and_relevance_are_concise] the parenthesis states the one exception, `set -eu` under POSIX `sh`, which the false clause need not repeat; that clause also names what no true clause does: hiding a failure, or carrying on past it.
     description: |
       true when `set -euo pipefail` is set (`set -eu` in a POSIX `sh` script), every
       expansion is quoted, and network and filesystem failures are handled explicitly or

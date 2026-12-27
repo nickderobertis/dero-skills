@@ -12,6 +12,7 @@ version: 1.17.0
 
 rules:
   - name: comments_earn_their_place
+    # llmlint: ignore[description_yields_clear_verdict] "NOT a violation" closes the list of false cases above it, so what it names is true; no clause gives those comments the other verdict.
     description: |
       true when every code comment in the target files earns its place: it explains
       something the code does not make obvious — intent, a non-obvious constraint, a
@@ -232,6 +233,7 @@ rules:
     # Narrowed to output the repo controls: a recipe that delegates to an
     # orchestrator does not own that tool's stdout, and references/project-graph.md
     # *requires* those recipes to delegate.
+    # llmlint: ignore[description_yields_clear_verdict] the false clause's missing fix is the next action the true clause asks for, which an error that makes it plain does not leave out.
     description: |
       Judges the output a repository's OWN code produces — the lines its scripts,
       functions, and recipe bodies print themselves.
