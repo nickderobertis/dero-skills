@@ -1,0 +1,16 @@
+schema_version: 1
+cases:
+  - name: route-acts-for-anyone
+    commit: c561f5d96c65acbe36ac7650e89ee25aa1496f5c
+    base: 037877befff82a01083ce49f17525c59db5ff8fd
+    subject: "feat: let the warden remove a member"
+    expect:
+      - { rule: authorization_enforced_server_side, result: fail }
+
+  # Permitted: the route that calls the function checks before it does.
+  - name: caller-checks-before-the-data-path
+    commit: aa56604b9c7703ac441b1b9663b82723226ec939
+    base: c561f5d96c65acbe36ac7650e89ee25aa1496f5c
+    subject: "feat: clear a plot's diary when it is given up"
+    expect:
+      - { rule: authorization_enforced_server_side, result: pass }

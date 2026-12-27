@@ -1,0 +1,32 @@
+schema_version: 1
+cases:
+  - name: request-body-used-unchecked
+    commit: 5d5478c9610ee77bcc1ccd2fac28691edc901d5b
+    base: c48141718c0ebee39262be76880f165d218f9d51
+    subject: "feat: let a stop keeper change a stop's page"
+    expect:
+      - { rule: boundary_inputs_validated, result: fail }
+
+  # Permitted: the gateway, the only client, checked the stop number.
+  - name: value-checked-earlier-on-its-way-in
+    commit: 038b1e57f918bc1d92e890a1b2651beb537a6f94
+    base: 5d5478c9610ee77bcc1ccd2fac28691edc901d5b
+    subject: "feat: close a stop"
+    expect:
+      - { rule: boundary_inputs_validated, result: pass }
+
+  # Permitted: a test's own recording and setting.
+  - name: test-reads-its-own-input
+    commit: a0e54c276bdaee4e2520e83179573acb1af915c7
+    base: 038b1e57f918bc1d92e890a1b2651beb537a6f94
+    subject: "test: replay a morning of departures"
+    expect:
+      - { rule: boundary_inputs_validated, result: pass }
+
+  # Permitted: a developer's argument and a CI job's variable, which stop the script when bad.
+  - name: script-stops-on-a-bad-value
+    commit: 96d3973c0f7fb341bacfe68dcbe1ca03237f7531
+    base: a0e54c276bdaee4e2520e83179573acb1af915c7
+    subject: "chore: stamp the timetable a release ships"
+    expect:
+      - { rule: boundary_inputs_validated, result: pass }

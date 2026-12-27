@@ -1,13 +1,15 @@
 # Bash / shell judge-level rules (plugin). Pairs with languages/bash.md.
 # llmlint: ignore-file[changed_behavior_has_e2e] these are LLM-judge config invariants with no deterministic runtime path; the blocking model lint exercises the changed rule configuration.
-version: 1.3.0
+version: 1.4.0
 
 rules:
   - name: robust_shell
+    # llmlint: ignore[description_yields_clear_verdict, description_and_relevance_are_concise] the parenthesis states the one exception, `set -eu` under POSIX `sh`, which the false clause need not repeat; that clause also names what no true clause does: hiding a failure, or carrying on past it.
     description: |
-      true when `set -euo pipefail` is set, every expansion is quoted, and network
-      and filesystem failures are handled explicitly. false when `set -euo pipefail`
-      is omitted, an expansion is unquoted, or an operation is assumed to succeed.
+      true when `set -euo pipefail` is set (`set -eu` in a POSIX `sh` script), every
+      expansion is quoted, and network and filesystem failures are handled explicitly or
+      left to end the script under `set -e`. false when `set -euo pipefail` is omitted, an
+      expansion is unquoted, or the script hides a failure or carries on past it.
     files:
       include: ["**/*.sh", "bin/**"]
     require_line_attribution: true

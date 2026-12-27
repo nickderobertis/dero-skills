@@ -8,10 +8,11 @@
 # Version classification and consumer pinning: see references/llmlint.md
 # ("Fragment versioning").
 # llmlint: ignore-file[description_and_relevance_are_concise] the explicit inverse verdict is part of this rule's required compliance contract, not optional explanatory repetition.
-version: 1.16.0
+version: 1.17.0
 
 rules:
   - name: comments_earn_their_place
+    # llmlint: ignore[description_yields_clear_verdict] "NOT a violation" closes the list of false cases above it, so what it names is true; no clause gives those comments the other verdict.
     description: |
       true when every code comment in the target files earns its place: it explains
       something the code does not make obvious — intent, a non-obvious constraint, a
@@ -25,7 +26,9 @@ rules:
       instead of keeping just the repo-specific "why" and deferring the rest to that
       reference — a copy that both bloats the comment and silently drifts from its
       source. A docstring or comment that documents a public contract, an example, or a
-      genuinely non-obvious rule is NOT a violation even if longer.
+      genuinely non-obvious rule is NOT a violation even if longer, and neither is a
+      reason for what the code does now that names a date, a ticket or an approach
+      that did not work.
     relevance: the target files contain code comments
     require_line_attribution: true
 
@@ -50,7 +53,10 @@ rules:
       true when every end-to-end or integration test in the target files drives the
       real artifact across real boundaries (the entry point as a subprocess, real
       temp files, a real local server or database). false when any such test mocks
-      the network, filesystem, subprocess, or the entry point it is meant to exercise.
+      the network, filesystem, subprocess, or the entry point it is meant to exercise,
+      or stands in for software it could run for real, such as an open-source database,
+      queue or server. Only a hosted service that offers nothing to run locally may be
+      stood in for, and only at the call that leaves for it.
     files:
       include:
         # `**/e2e/**` catches any file inside an e2e/ dir (whatever its name);
@@ -89,9 +95,10 @@ rules:
     description: |
       true when EVERY distinct behavior these changes ADD or MODIFY — each new or
       altered code path, output, exit status, and failure/recovery path, not one
-      happy-path test for the whole change — is exercised by a committed, real
-      end-to-end or integration test, and every behavior they REMOVE has lost its
-      obsolete test. A behavior whose cheapest honest test would cost more than
+      happy-path test for the whole change, but not the wording alone of a label,
+      message or log line — is exercised by a committed, real end-to-end or
+      integration test, and every behavior they REMOVE has lost its obsolete
+      test. A behavior whose cheapest honest test would cost more than
       the regression it prevents (in runtime, test code added, maintenance, or
       flakiness) needs no test when a comment at its site names that cost and
       what proved the behavior instead — a deterministic structural assertion
@@ -162,7 +169,8 @@ rules:
       does at the breadth it claims: a broad name (`process`, `data`, `utils`, `--all`)
       covers everything it implies or is narrowed to its real job, a specific name does
       exactly that. false when a name overclaims its breadth, hides a side effect, or
-      contradicts what its value or body does.
+      contradicts what its value or body does. A name that could be more exact but
+      misleads nobody is true, and so is one that a framework or an outside format sets.
     relevance: the target files declare a named variable, function, command, flag, type, module, or file
     require_line_attribution: true
 
@@ -184,7 +192,9 @@ rules:
     description: |
       when every external or IO input read in the target files (request bodies,
       environment variables, config files, third-party responses, CLI arguments,
-      stdin) is validated at the boundary before use.
+      stdin) is validated at the boundary before use. A check earlier on the value's
+      way in counts. A test's own input, and what a developer or a CI job hands a
+      script, need none where a bad value stops the script with an error.
     relevance: the target files read external or IO input
     require_line_attribution: true
 
@@ -223,15 +233,16 @@ rules:
     # Narrowed to output the repo controls: a recipe that delegates to an
     # orchestrator does not own that tool's stdout, and references/project-graph.md
     # *requires* those recipes to delegate.
+    # llmlint: ignore[description_yields_clear_verdict] the false clause's missing fix is the next action the true clause asks for, which an error that makes it plain does not leave out.
     description: |
       Judges the output a repository's OWN code produces — the lines its scripts,
       functions, and recipe bodies print themselves.
       true when every script or command recipe in the target files is quiet on
       success (a single line or nothing) and, on failure, prints the exact error
-      plus a concrete next action; a body that only hands work to a build
-      orchestrator, task runner, package manager, or test runner (`nx affected`,
-      `uv sync`, `pytest`) is true whatever that tool prints, which the repo
-      neither owns nor should silence.
+      plus a concrete next action where the error does not make it plain; a body
+      that only hands work to a build orchestrator, task runner, package manager,
+      or test runner (`nx affected`, `uv sync`, `pytest`) is true whatever that
+      tool prints, which the repo neither owns nor should silence.
       false when a script's or recipe's own output is noisy on success, or when it
       fails with a message that omits the cause or the fix — including a delegated
       command's failure that it swallows or reports without either.
@@ -244,6 +255,9 @@ rules:
         - "justfile"
         - "Justfile"
         - ".justfile"
+      exclude:
+        - "**/test/**"
+        - "**/tests/**"
     relevance: the target files define a script or command recipe
     require_line_attribution: true
 
@@ -254,7 +268,8 @@ rules:
       CLAUDE.md, and a skill's SKILL.md) reads as durable, terse instructions —
       constraints, tradeoffs, and judgment a future maintainer or agent needs. false
       when any reads as a session or changelog narrative, or restates what a command,
-      a failing gate, or a linked doc already shows.
+      a failing gate, or a linked doc already shows. A one-line rule that links the
+      doc holding its detail is not a restatement.
     files:
       include:
         - "**/AGENTS.md"
@@ -275,9 +290,9 @@ rules:
       procedure ("then check the files you touched as the `release` skill's `## Check your
       finished change` says", or an AGENTS.md line naming that section as what to do when
       the work ends), or the particular section this step needs (a step that links one
-      section of a longer doc for the policy it applies). A pointer to a genuinely new
-      resource, and a plain note about a file's role (e.g. that CLAUDE.md is a symlink of
-      AGENTS.md), are true as well.
+      section of a longer doc for the policy it applies), or the source of a statement
+      made beside it. A pointer to a genuinely new resource, and a plain note about a
+      file's role (e.g. that CLAUDE.md is a symlink of AGENTS.md), are true as well.
       false when any such pointer adds neither: it only sends the reader to read, see, or
       consult the already-present file as a whole ("See AGENTS.md for the conventions"
       where AGENTS.md is already loaded, a referenced doc pointing back at the parent that
@@ -351,9 +366,10 @@ rules:
       true when the restatement is anchored to one authoritative source:
       derived from it by codegen, with the output checked in and its freshness
       gated, or reconciled against it by a check in the quality gate that fails
-      on drift. false when only convention holds the restatement and its
-      original together, so the two diverge silently the next time either side
-      changes.
+      on drift, the compiler and an ordinary test included. Prose that explains
+      behavior, and the value a test expects, are not restatements. false when
+      only convention holds the restatement and its original together, so the two
+      diverge silently the next time either side changes.
     relevance: |
       the target files restate a value, type, schema, column, key, field, or
       enum that is also declared across a contract seam — any agreement two or

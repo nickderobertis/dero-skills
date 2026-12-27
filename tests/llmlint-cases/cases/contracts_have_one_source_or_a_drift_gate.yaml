@@ -1,0 +1,40 @@
+schema_version: 1
+cases:
+  - name: columns-copied-by-convention
+    commit: 99c8db6b77ea8cb71b5e46346831d4fe4e094455
+    base: c8024b0e3024be33fc2daab92b3e8412b2fe0fd8
+    subject: "feat: read the departures on the board"
+    expect:
+      - { rule: contracts_have_one_source_or_a_drift_gate, result: fail }
+
+  # Permitted: the compiler refuses statuses that differ.
+  - name: statuses-held-by-the-compiler
+    commit: ad2af3c731856301302b03b4e3940a256aac580e
+    base: 56925d829ce6edf9685528f1bfb6b5ca729d742d
+    subject: "feat: show each status on the board"
+    expect:
+      - { rule: contracts_have_one_source_or_a_drift_gate, result: pass }
+
+  # Permitted: an ordinary test compares the two lists.
+  - name: columns-compared-by-a-test
+    commit: 56925d829ce6edf9685528f1bfb6b5ca729d742d
+    base: 99c8db6b77ea8cb71b5e46346831d4fe4e094455
+    subject: "feat: read the stops on the board"
+    expect:
+      - { rule: contracts_have_one_source_or_a_drift_gate, result: pass }
+
+  # Permitted: a page explains the limit and the statuses.
+  - name: prose-explains-lateness
+    commit: 56eee88379ae64a2a53e331a9a658566567f0af5
+    base: 12cdc857f53418f277267def5eae314e86b215f5
+    subject: "feat: mark a late tram on the board"
+    expect:
+      - { rule: contracts_have_one_source_or_a_drift_gate, result: pass }
+
+  # Permitted: a test names the header it expects.
+  - name: test-expects-the-header
+    commit: 9475c23e02960741e88f04423e868e332e4f6d62
+    base: ad2af3c731856301302b03b4e3940a256aac580e
+    subject: "feat: write the platforms file for the board"
+    expect:
+      - { rule: contracts_have_one_source_or_a_drift_gate, result: pass }

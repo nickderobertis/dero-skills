@@ -21,3 +21,11 @@ cases:
     subject: "docs: add the skill for a new courier"
     expect:
       - { rule: changed_behavior_has_e2e, relevant: false }
+
+  # Permitted: the new exit status is tested; a label, a message and a log line are only reworded.
+  - name: wording-alone
+    commit: a081481ba31edddf1096993237bdda5344027540
+    base: cb88cb19ed0b01150b6286b139aa80a96f5eede4
+    subject: "feat: tell a day without parcels from a day without late ones"
+    expect:
+      - { rule: changed_behavior_has_e2e, result: pass }

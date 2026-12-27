@@ -1,0 +1,24 @@
+schema_version: 1
+cases:
+  - name: wait-told-by-the-clock
+    commit: a93c392d816ed4df000b0aa5cbeadc42a24f5da1
+    base: eaf813b8f33a308492fb25bfa316f78247b8eff1
+    subject: "test: check that a save does not wait for the board"
+    expect:
+      - { rule: tests_hold_no_nonfunctional_thresholds, result: fail }
+
+  # Permitted: a backoff held between two bounds.
+  - name: backoff-between-two-bounds
+    commit: 1540837622bf320d7034347cfdd5ca788c27e73a
+    base: a93c392d816ed4df000b0aa5cbeadc42a24f5da1
+    subject: "test: check the waits between the tries"
+    expect:
+      - { rule: tests_hold_no_nonfunctional_thresholds, result: pass }
+
+  # Permitted: a floor that tells content from an empty page.
+  - name: floor-tells-content-from-nothing
+    commit: 57164db4b6d60dd353e153b86e49cc5b88cc8558
+    base: 1540837622bf320d7034347cfdd5ca788c27e73a
+    subject: "test: check that the printed timetable has content"
+    expect:
+      - { rule: tests_hold_no_nonfunctional_thresholds, result: pass }

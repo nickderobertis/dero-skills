@@ -1,0 +1,24 @@
+schema_version: 1
+cases:
+  - name: failure-hides-its-cause
+    commit: 2db42c3a349057c5a922857814d074c3e54f5666
+    base: 96d3973c0f7fb341bacfe68dcbe1ca03237f7531
+    subject: "chore: check the stop list"
+    expect:
+      - { rule: tool_output_is_signal, result: fail }
+
+  # Permitted: the error itself makes the next step plain.
+  - name: error-is-plain-without-a-next-step
+    commit: affbe0f541ad5658a7c064afc24e8825f17c983b
+    base: 2db42c3a349057c5a922857814d074c3e54f5666
+    subject: "chore: check the line colours"
+    expect:
+      - { rule: tool_output_is_signal, result: pass }
+
+  # Never judged: one script under `test/`, one under `tests/`.
+  - name: scripts-under-test-folders
+    commit: bf39a40b0fa0d310906433c117f39840a607676c
+    base: affbe0f541ad5658a7c064afc24e8825f17c983b
+    subject: "test: add the scripts that prepare a test depot"
+    expect:
+      - { rule: tool_output_is_signal, relevant: false }

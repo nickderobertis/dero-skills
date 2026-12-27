@@ -1,20 +1,23 @@
 # Web app judge-level rules (plugin). Pairs with shapes/web-app.md. Applies to any
 # web app (including Next.js, which builds on this shape).
-version: 1.2.0
+version: 1.3.0
 
 rules:
   - name: secrets_stay_server_side
+    # llmlint: ignore[description_yields_clear_verdict] the sentence before the false clause names what may cross, so a token or link it admits is not a secret reachable from client code; anything else still is.
     description: |
       true when secrets and privileged data access stay in server-only code and only
-      non-sensitive data crosses to the client. false when a secret or a privileged
-      data-access path is reachable from client code.
+      non-sensitive data crosses to the client. These may cross to the person they are
+      for: a record that person may see, and a session token or signed link that is
+      short-lived and opens only what that person may open. false when a secret or a
+      privileged data-access path is reachable from client code.
     relevance: the target files handle secrets or privileged data access
 
   - name: authorization_enforced_server_side
     description: |
       when every privileged action or data-access path in the target files verifies
-      authentication and authorization on the server before acting — a control hidden in
-      the UI is never the only guard.
+      authentication and authorization on the server before acting, itself or in the code
+      that calls it — a control hidden in the UI is never the only guard.
     relevance: the target files expose a server route, action, or data-access path
 
   - name: url_state_validated

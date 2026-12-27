@@ -16,7 +16,8 @@ intersection reference exists (e.g. `intersections/python-cli.md`), prefer it.
   process, network, and filesystem failures explicitly; fail with a non-zero
   exit code and a clear message.
 - **Output is a contract.** Be minimal on success; on error, print the exact
-  problem and a suggested next action to stderr. Keep machine-readable output
+  problem to stderr, with a suggested next action where the problem does not make it
+  plain. Keep machine-readable output
   (e.g. `--json`) stable and separate from human prose.
 - **Exit codes.** Use distinct, documented exit codes; `0` only on success.
 - **Help and discoverability.** `--help` should be accurate and complete; keep
@@ -65,7 +66,7 @@ intersection reference exists (e.g. `intersections/python-cli.md`), prefer it.
   process/network/filesystem failures fail with a non-zero exit code and a clear
   message.
 - [ ] **Output is a contract.** Minimal on success; on error the exact problem
-  plus a suggested next action go to stderr; machine-readable output (e.g.
+  goes to stderr, with a suggested next action where it is not plain; machine-readable output (e.g.
   `--json`) is stable and separate from human prose. Exit codes are distinct and
   documented (`0` only on success), and `--help` is accurate and complete.
 - [ ] **Project split matches the cost.** The command and its fast tests are one

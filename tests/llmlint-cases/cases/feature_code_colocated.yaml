@@ -1,0 +1,16 @@
+schema_version: 1
+cases:
+  - name: feature-scattered-over-global-folders
+    commit: 9d073e17925a08088f9aebb60de4ccfa4f0d7825
+    base: ec832f17f08689086468ed97fcc2cbe7e3f35ea9
+    subject: "feat: list the harvests of a plot"
+    expect:
+      - { rule: feature_code_colocated, result: fail }
+
+  # Permitted: an edit to a hook that already stood in the global folder.
+  - name: edit-in-place-of-a-global-hook
+    commit: 2001ab362bb8d18f8c77d40ef8ab06bd9720678c
+    base: 9d073e17925a08088f9aebb60de4ccfa4f0d7825
+    subject: "fix: show the latest watering first"
+    expect:
+      - { rule: feature_code_colocated, result: pass }

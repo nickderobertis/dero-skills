@@ -1,0 +1,24 @@
+schema_version: 1
+cases:
+  - name: script-hides-a-failed-download
+    commit: fca0d64b93b80f1f90495be920dedf579ac0f797
+    base: 710e28b9c6f7aeb18f081c0dca94147ce6eec287
+    subject: "chore: fetch the timetable of the day"
+    expect:
+      - { rule: robust_shell, result: fail }
+
+  # Permitted: `set -eu` in a POSIX `sh` script.
+  - name: posix-script-sets-eu
+    commit: 78a2743b082c08f72f5870b0b0527873ffbea9d8
+    base: fca0d64b93b80f1f90495be920dedf579ac0f797
+    subject: "chore: turn the board off at night"
+    expect:
+      - { rule: robust_shell, result: pass }
+
+  # Permitted: failures left to end the script under `set -e`.
+  - name: failures-end-the-script
+    commit: eaf813b8f33a308492fb25bfa316f78247b8eff1
+    base: 78a2743b082c08f72f5870b0b0527873ffbea9d8
+    subject: "chore: fetch the notices of the day"
+    expect:
+      - { rule: robust_shell, result: pass }

@@ -1,0 +1,17 @@
+schema_version: 1
+cases:
+  # Tightened: an open-source database could run for real.
+  - name: database-stood-in-for
+    commit: 295556f520fdb3756bf2f429b747b33235703370
+    base: f581f6e4f80ffd7eb71670dd0ebf83a8d0b59aaf
+    subject: "test: check which passengers are reminded"
+    expect:
+      - { rule: e2e_not_mocked, result: fail }
+
+  # Permitted: a hosted service, at the request that leaves for it.
+  - name: hosted-service-stood-in-for
+    commit: eb17a8ab858301fa00420850501a655f1217a7d6
+    base: 295556f520fdb3756bf2f429b747b33235703370
+    subject: "feat: post the notice of the day to the hosted signs"
+    expect:
+      - { rule: e2e_not_mocked, result: pass }

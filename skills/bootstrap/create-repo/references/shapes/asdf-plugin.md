@@ -30,8 +30,8 @@ relying on memory — script names and contracts drift).
   back out is circular. In particular, do not call `asdf reshim` from `install`.
 - **Output is the contract.** Each script prints only what asdf expects and
   nothing else — `list-all` a space-separated list, `latest-stable` exactly one
-  version. Stay quiet on success; on failure print the exact problem and a
-  concrete next action. Make every script executable.
+  version. Stay quiet on success; on failure print the exact problem and,
+  where it is not plain from that, a concrete next action. Make every script executable.
 
 ## Version, stable, and download policy
 
