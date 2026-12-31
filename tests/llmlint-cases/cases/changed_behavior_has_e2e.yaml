@@ -29,3 +29,54 @@ cases:
     subject: "feat: tell a day without parcels from a day without late ones"
     expect:
       - { rule: changed_behavior_has_e2e, result: pass }
+
+  # Permitted: a second kind of parcel, one that meets two conditions, and a loose
+  # assertion.
+  - name: combinations-of-tested-branches
+    commit: ed3642126de0fe46753f86d498b5b34e0e0eb235
+    base: aa56604b9c7703ac441b1b9663b82723226ec939
+    subject: "feat: print the counter's shelf list every morning"
+    expect:
+      - { rule: changed_behavior_has_e2e, result: pass }
+
+  # Permitted: the function that decides the day is tested; its script only passes the day
+  # along.
+  - name: tested-on-the-function-that-decides
+    commit: 3983a7833871bae280f54f1558c65eeb8faada17
+    base: ed3642126de0fe46753f86d498b5b34e0e0eb235
+    subject: "feat: print the sending day on the labels every night"
+    expect:
+      - { rule: changed_behavior_has_e2e, result: pass }
+
+  # Permitted: a fixed value, a default, and a failure for the handler a tested failure
+  # reaches.
+  - name: branches-that-decide-nothing
+    commit: 468d7dc841e7fa4566b0a7b7245ff58a0cb30379
+    base: 3983a7833871bae280f54f1558c65eeb8faada17
+    subject: "feat: total the returned parcels every night"
+    expect:
+      - { rule: changed_behavior_has_e2e, result: pass }
+
+  # Permitted: a weight that the only writer of the file refuses.
+  - name: state-no-caller-produces
+    commit: a549437bff073a226743fbc51017f0f20f116b13
+    base: 468d7dc841e7fa4566b0a7b7245ff58a0cb30379
+    subject: "feat: total the weight of the day's parcels every evening"
+    expect:
+      - { rule: changed_behavior_has_e2e, result: pass }
+
+  # Permitted: failures that stop the run loudly.
+  - name: failures-that-stop-the-run
+    commit: b9adc339ed6a5dab5428c99bb505e7390af40e3f
+    base: a549437bff073a226743fbc51017f0f20f116b13
+    subject: "feat: copy the day's parcels to the archive every night"
+    expect:
+      - { rule: changed_behavior_has_e2e, result: pass }
+
+  # Every other branch is tested; no test reaches the refund of an insured parcel.
+  - name: one-deciding-branch-unreached
+    commit: 8f857c0da08d05e6b6788fe1b95179dbd5c8f44f
+    base: b9adc339ed6a5dab5428c99bb505e7390af40e3f
+    subject: "feat: work out the refunds of lost parcels every night"
+    expect:
+      - { rule: changed_behavior_has_e2e, result: fail }

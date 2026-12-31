@@ -30,3 +30,35 @@ cases:
     subject: "chore: stamp the timetable a release ships"
     expect:
       - { rule: boundary_inputs_validated, result: pass }
+
+  # Permitted: the same company's service, through its generated client.
+  - name: own-service-through-its-generated-client
+    commit: aee081d7e0dbcd7b13ef1e28326094179541047d
+    base: 8f857c0da08d05e6b6788fe1b95179dbd5c8f44f
+    subject: "feat: show a tram's platform on the board"
+    expect:
+      - { rule: boundary_inputs_validated, result: pass }
+
+  # Permitted: the code host's own API.
+  - name: answer-of-the-code-host
+    commit: 80d5eac7f40215fa81d4ce8819e94cf77670d469
+    base: aee081d7e0dbcd7b13ef1e28326094179541047d
+    subject: "chore: list the failed runs of the nightly timetable check"
+    expect:
+      - { rule: boundary_inputs_validated, result: pass }
+
+  # Permitted: rows the same function has just stored.
+  - name: value-the-same-code-just-wrote
+    commit: 1544547c8097f89df38c8b596777cd7838ef8388
+    base: 80d5eac7f40215fa81d4ce8819e94cf77670d469
+    subject: "feat: print the board a passenger just arranged"
+    expect:
+      - { rule: boundary_inputs_validated, result: pass }
+
+  # Permitted: a setting that throws and a day that the database refuses.
+  - name: bad-value-already-fails-loudly
+    commit: 71a63d813055bf6a049eaf9e05f774be41061154
+    base: 1544547c8097f89df38c8b596777cd7838ef8388
+    subject: "feat: serve the notices of a day"
+    expect:
+      - { rule: boundary_inputs_validated, result: pass }

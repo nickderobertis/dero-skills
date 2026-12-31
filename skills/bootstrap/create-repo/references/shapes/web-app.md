@@ -9,7 +9,7 @@ each builds on this shape and the composer pulls this one in beneath it.
   reasonable; parse and validate it rather than trusting it raw.
 - **Enforce boundaries.** Keep a clear server/client split and feature/module
   boundaries. Validate all external input (requests, params, third-party
-  responses) at the trust boundary.
+  responses) at the trust boundary, save what `boundary_inputs_validated` exempts.
 - **Authorize on the server.** Enforce authentication and authorization on every
   privileged action and data-access path server-side; hiding a control in the UI
   is not a guard. Keep secrets and privileged data access server-only (see
@@ -50,7 +50,7 @@ each builds on this shape and the composer pulls this one in beneath it.
   consumer exists; each backend service is its own project.
 - [ ] **Boundaries enforced.** A clear server/client split holds, and all
   external input (requests, params, third-party responses) is validated at the
-  trust boundary.
+  trust boundary, save what `boundary_inputs_validated` exempts.
 - [ ] **Server-side authorization.** Every privileged action and data-access path
   checks authn/authz on the server; UI-only gating is never the sole guard, and
   secrets and privileged data access stay server-only.

@@ -10,7 +10,8 @@ Language-level conventions for any TypeScript repo. Combine with a product shape
   reduce drift and noise. Avoid stacking overlapping linters.
 - **Boundary validation.** Parse and validate all external / IO input at the
   boundary with a runtime schema (e.g., Zod or equivalent); never trust raw
-  `unknown` from the network, env, or storage.
+  `unknown` from the network, env, or storage. `boundary_inputs_validated` names the
+  inputs that need none.
 - **Package management.** Use bun; commit one root `bun.lock` covering every
   project in the workspace (see below). bun doubles
   as the runtime and test runner, so prefer it over a separate runner/loader
@@ -107,7 +108,7 @@ language.
   stacked overlapping linters.
 - [ ] **Boundary validation.** All external / IO input is parsed and validated at
   the boundary with a runtime schema (e.g. Zod); raw `unknown` from the network,
-  env, or storage is never trusted.
+  env, or storage is never trusted, save what `boundary_inputs_validated` exempts.
 - [ ] **Package management.** bun is used with one root `bun.lock` committed for
   the whole workspace (a documented pnpm/npm fallback only when a constraint
   rules bun out).

@@ -15,3 +15,11 @@ cases:
     subject: "feat: post the notice of the day to the hosted signs"
     expect:
       - { rule: e2e_not_mocked, result: pass }
+
+  # Permitted: a real answer, changed to a release the real server never answers with.
+  - name: real-answer-reshaped
+    commit: 65a81fc11c08718d785fe18b5f03f7ca301692d3
+    base: 71a63d813055bf6a049eaf9e05f774be41061154
+    subject: "test: check the notice about a new release of the app"
+    expect:
+      - { rule: e2e_not_mocked, result: pass }

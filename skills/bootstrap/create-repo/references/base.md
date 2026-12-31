@@ -37,7 +37,9 @@ composed plan carries before any shape/language/cross-cutting items are added.
 - **Realistic e2e is an invariant, not a preference.** The suite is the only QA
   loop, so it drives the real artifact across real boundaries; mocking the layer
   under test is a fail. Durable behavior — it runs again, or something relies on
-  it after the change lands — gets a committed realistic test. One-off code that
+  it after the change lands — gets a committed realistic test for each changed branch
+  that decides something. A failure that already stops the run loudly, and a state no
+  real caller can produce, owe none. One-off code that
   says so at its site, and durable code whose site names why a test would cost
   more than it protects and what proved it instead, owe none; a
   behavior-preserving edit, or one to the wording alone of a label, message or log
@@ -67,8 +69,8 @@ composed plan carries before any shape/language/cross-cutting items are added.
   fact restated across it.
 - **Security is a baseline invariant, not a follow-up.** Secrets never enter the
   tree — they live in the platform's secret store and are referenced by name;
-  every external input is validated at its trust boundary before use, save the test
-  and script inputs `boundary_inputs_validated` exempts; and every
+  every external input is validated at its trust boundary before use, save the
+  inputs `boundary_inputs_validated` exempts; and every
   grant (the agent allowlist, a CI token, a service role) is least-privilege.
   Hold these at gate level, the same as the strict gate and real e2e.
 - **Compose deliberately, and keep inventories out of `AGENTS.md`.** Build the repo
@@ -94,7 +96,7 @@ composed plan carries before any shape/language/cross-cutting items are added.
   no references, projects or recipes, and holds no `<...>`/`TODO` placeholders.
 - [ ] **Security baseline.** No secret, credential, or key is committed (values
   live in a secret store, referenced by name); external inputs are validated at
-  the trust boundary; and grants — the `.claude` allowlist, the CI token, service
+  the trust boundary, save those `boundary_inputs_validated` exempts; and grants — the `.claude` allowlist, the CI token, service
   roles — are least-privilege, not blanket.
 - [ ] **Command surface.** The `justfile` defines `bootstrap`, `check`, `test`,
   `lint`, `format`, `upgrade`, each with a real body (no placeholder recipe
@@ -110,9 +112,9 @@ composed plan carries before any shape/language/cross-cutting items are added.
   threshold (95% line coverage by default, or a documented lower bar in
   `AGENTS.md`).
 - [ ] **Proportional proof of changed journeys.** Under `changed_behavior_has_e2e`,
-  verify each durable changed behavior has its committed test or a site comment
-  naming the cost and the proof used instead; one-off code marked so at its site
-  owes none. Required e2e drives the
+  verify each durable changed branch that decides something has its committed test or
+  a site comment naming the cost and the proof used instead; one-off code marked so at
+  its site owes none. Required e2e drives the
   real artifact across real boundaries — never mocking the layer under test —
   covering happy path **and** failure/recovery inside `just check` (an expensive
   test retained outside the default run is a documented exception CI still runs).

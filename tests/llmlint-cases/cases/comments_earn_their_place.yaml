@@ -14,3 +14,19 @@ cases:
     subject: "feat: put the departures in the order the board shows"
     expect:
       - { rule: comments_earn_their_place, result: pass }
+
+  # Permitted: a reason that fewer words could give.
+  - name: reason-in-many-words
+    commit: c55ccc37e502ff99c2764918601a1962b9e68c8f
+    base: 5cc34926bf5047239494d6c160d9f76a78b17fb9
+    subject: "feat: work out when to heat the trams"
+    expect:
+      - { rule: comments_earn_their_place, result: pass }
+
+  # The comment says that passengers of 65 and over travel free; they pay the adult fare.
+  - name: comment-false-about-a-real-case
+    commit: 7af45a810357cc109b0a2bf668ad9345bd8c8dff
+    base: c55ccc37e502ff99c2764918601a1962b9e68c8f
+    subject: "feat: work out the fare of a journey"
+    expect:
+      - { rule: comments_earn_their_place, result: fail }

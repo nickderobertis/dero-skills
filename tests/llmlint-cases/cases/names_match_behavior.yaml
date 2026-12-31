@@ -22,3 +22,11 @@ cases:
     subject: "feat: remove the expired passes with a command"
     expect:
       - { rule: names_match_behavior, result: pass }
+
+  # Permitted: the docstring says what the name leaves out.
+  - name: docstring-says-the-rest
+    commit: 8ca4580f98a5fe085d64296a9fc3cf1d4a2aac09
+    base: 7af45a810357cc109b0a2bf668ad9345bd8c8dff
+    subject: "feat: read the notes a driver leaves"
+    expect:
+      - { rule: names_match_behavior, result: pass }
