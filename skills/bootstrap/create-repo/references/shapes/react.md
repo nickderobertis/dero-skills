@@ -38,7 +38,8 @@ them, don't re-derive them.
 - **Declarative data layer.** Route data access through one typed client and
   colocate queries/mutations in the feature's `api/` module; don't scatter raw
   `fetch`/`axios` calls through components. Validate responses at that boundary
-  with a runtime schema (per `languages/typescript.md`).
+  with a runtime schema, save those `boundary_inputs_validated` exempts (per
+  `languages/typescript.md`).
 - **Composition over prop-drilling.** Keep components small and focused; prefer
   composition (children/slots) and a handful of well-scoped contexts over
   threading props through many layers or over-generalized "God" components.
@@ -88,7 +89,7 @@ them, don't re-derive them.
   use the appropriate tool.
 - [ ] **Declarative data layer.** Data access goes through one typed client with
   queries/mutations colocated per feature and responses validated at the
-  boundary — no scattered raw `fetch`/`axios` in components.
+  boundary, save those `boundary_inputs_validated` exempts — no scattered raw `fetch`/`axios` in components.
 - [ ] **Logic extracted to hooks.** Data-fetching, mutations, subscriptions, and
   non-trivial derived state live in custom hooks; components stay mostly
   declarative markup rather than inlining substantial business logic beside JSX.

@@ -108,7 +108,7 @@ and the next agent see whether things work.
   `changed_behavior_has_e2e` there before you decide that a change owes none.
 - Chase real journeys and let the coverage number follow: mocks can satisfy it and
   prove nothing.
-- Mock only a third party you cannot run, and say which.
+- Mock only a third party you cannot run.
 - Name a journey here only when it is a non-obvious contract the suite alone would not
   make clear.
 - Before a test drives the real `gh` at a fake host, or with no token for its target, read

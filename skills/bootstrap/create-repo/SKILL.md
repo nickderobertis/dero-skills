@@ -82,7 +82,7 @@ clone, run one command, and trust.
    entry point proves the mock, not the product, and a green mocked suite is
    worse than none (the next agent builds on its false confidence). Drive the
    real artifact across real boundaries the way a user does; mock only a genuinely
-   external third party you can't run, and say which. "Done" means
+   external third party you can't run. "Done" means
    **complete, not minimal** for journeys owing e2e under that criterion:
    happy path *and* failure/recovery — not one smoke test. Coverage is a floor
    (satisfiable with mocks that prove nothing), not the target. A test too
@@ -205,7 +205,8 @@ These guide the judgment calls the steps above leave open.
   Any seam two parties must hold to where one can change independently is a
   contract, storage schemas and internal interfaces as much as call surfaces.
 - **Security is gate-level, not a follow-up.** Secrets never enter the tree, every
-  external input is validated at its trust boundary, and every grant is
+  external input is validated at its trust boundary, save what
+  `boundary_inputs_validated` in the base rules exempts, and every grant is
   least-privilege. Keep injection-prone paths safe: no `shell=True` / `eval` / unsafe
   deserialization on untrusted input, parameterized SQL and OS commands, and no
   untrusted `${{ github.event.* }}` interpolated into a CI `run:` shell.

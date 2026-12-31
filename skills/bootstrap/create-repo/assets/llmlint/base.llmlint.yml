@@ -8,7 +8,7 @@
 # Version classification and consumer pinning: see references/llmlint.md
 # ("Fragment versioning").
 # llmlint: ignore-file[description_and_relevance_are_concise] the explicit inverse verdict is part of this rule's required compliance contract, not optional explanatory repetition.
-version: 1.17.0
+version: 1.18.0
 
 rules:
   - name: comments_earn_their_place
@@ -29,6 +29,15 @@ rules:
       genuinely non-obvious rule is NOT a violation even if longer, and neither is a
       reason for what the code does now that names a date, a ticket or an approach
       that did not work.
+      A comment that tells the reader something the adjacent line does not is true, even
+      where other words would be shorter or would give more of the reason: its wording is not
+      judged, and this decides over "verbose where a short phrase would do" above.
+      A comment that is right for the cases the code really meets is true, even where
+      it leaves out a narrow exception, a limit that is not reached in practice, or a detail
+      that the code or another comment nearby states. false when a comment says only
+      what the line beside it says, is dead weight as described above, or states
+      something false about a case that really occurs, so that a reader relying on it would
+      change or use the code wrongly; the violation names that case.
     relevance: the target files contain code comments
     require_line_attribution: true
 
@@ -57,6 +66,10 @@ rules:
       or stands in for software it could run for real, such as an open-source database,
       queue or server. Only a hosted service that offers nothing to run locally may be
       stood in for, and only at the call that leaves for it.
+      A stand-in for such a hosted service at the call that leaves for it is true whether or
+      not a comment says so, and so is reshaping a real answer to reach a state the real
+      service cannot be made to give. Where a stand-in already carries a reason, the reason's
+      wording and the place of its comment are not judged here.
     files:
       include:
         # `**/e2e/**` catches any file inside an e2e/ dir (whatever its name);
@@ -92,6 +105,7 @@ rules:
   # llmlint: ignore[names_match_behavior, name_describes_what_the_rule_checks] this published rule identifier must remain stable for consumer overrides and allowlisted ignores; renaming it for the one-off and cost exceptions would break those consumers.
   - name: changed_behavior_has_e2e
     # llmlint: ignore[description_omits_already_excluded_situations] relevance controls admission; the description quantifies only admitted behavior, avoiding both a redundant relevance qualifier and a broader admission condition.
+    # llmlint: ignore-block[description_omits_already_excluded_situations] relevance admits a change for one silent behavior; a loud failure path beside it is still judged, and the clause on it below decides that path.
     description: |
       true when EVERY distinct behavior these changes ADD or MODIFY — each new or
       altered code path, output, exit status, and failure/recovery path, not one
@@ -107,6 +121,21 @@ rules:
       false when an added or modified behavior has neither a test nor that
       comment, the comment omits the cost or the proof, or a removed behavior
       keeps an obsolete test.
+      What counts as one behavior is one changed branch: a condition, early return, failure
+      path or recovery path that the change adds or alters. It is tested when a committed
+      end-to-end or integration test reaches that branch and asserts its outcome. These are
+      not missing tests and are true here: a further combination of inputs whose branches are
+      each already reached; a second example of a branch that a test already reaches; a
+      stricter assertion on a branch that is already asserted; the same case driven through
+      one more caller or layer, where a committed test already asserts it on the function
+      that decides it and the callers only pass the value along; and a branch that decides
+      nothing of its own, which returns a fixed value, falls back to an empty or default
+      value, or hands a failure to the handler that a tested failure already reaches. An
+      input or a state that the code's real callers and its environment cannot produce needs
+      no test, and neither does a failure that already stops the run loudly. A violation
+      names the one branch, at its own line, that no test reaches, the decision that branch
+      makes, and what a user or an operator would get wrong if it broke.
+    # llmlint: ignore-end[description_omits_already_excluded_situations]
     files:
       exclude:
         - "**/*.md"
@@ -171,6 +200,10 @@ rules:
       exactly that. false when a name overclaims its breadth, hides a side effect, or
       contradicts what its value or body does. A name that could be more exact but
       misleads nobody is true, and so is one that a framework or an outside format sets.
+      A rename to a near-synonym is no improvement, so such a name is true, and so is a name
+      whose docstring or adjacent comment already says the part the name leaves out. A
+      violation names what a reader would wrongly conclude from the name, and what they would
+      then do wrong.
     relevance: the target files declare a named variable, function, command, flag, type, module, or file
     require_line_attribution: true
 
@@ -185,6 +218,10 @@ rules:
       `#[allow(...)]`. These examples are illustrative, not exhaustive: justified
       uses at genuinely dynamic or deserialization boundaries comply, while
       unjustified uses are findings.
+      A type written on an empty or undefined literal (`[] as string[]`,
+      `undefined as number | undefined`) gives a type and hides no check, so it is true, and
+      so is an assertion whose soundness the same few lines show. A reason that is there is
+      true; how it is worded is not judged here.
     relevance: the target files contain a linter or type-checker suppression directive or an in-language type-system escape hatch
     require_line_attribution: true
 
@@ -195,6 +232,12 @@ rules:
       stdin) is validated at the boundary before use. A check earlier on the value's
       way in counts. A test's own input, and what a developer or a CI job hands a
       script, need none where a bad value stops the script with an error.
+      An answer from a service that the same organization runs, through its typed or
+      generated client, an answer from a platform's own API (the code host, the CI system),
+      and a value the same code just produced need no check of their shape. Neither does a
+      value whose malformed form already fails loudly: it throws, is refused, or fails the
+      job. A violation names an input, never a test's own recording or setting, that can
+      really arrive wrong and what then goes wrong without anyone being told.
     relevance: the target files read external or IO input
     require_line_attribution: true
 
