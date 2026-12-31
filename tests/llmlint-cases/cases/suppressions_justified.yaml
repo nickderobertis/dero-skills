@@ -1,0 +1,33 @@
+schema_version: 1
+cases:
+  # Permitted: types on an empty and an undefined literal.
+  - name: types-on-empty-literals
+    commit: 628a2aa8d3485d6f430586e0228ee3b71bb34da9
+    base: 65a81fc11c08718d785fe18b5f03f7ca301692d3
+    subject: "feat: keep the board's filter"
+    expect:
+      - { rule: suppressions_justified, result: pass }
+
+  # Permitted: the line before the assertion shows it to be sound.
+  - name: assertion-shown-sound-by-its-lines
+    commit: eebcca6e7714bcb827f933801406687ea15a2524
+    base: 628a2aa8d3485d6f430586e0228ee3b71bb34da9
+    subject: "feat: group the departures by line"
+    expect:
+      - { rule: suppressions_justified, result: pass }
+
+  # Permitted: a reason that is there, poorly worded.
+  - name: reason-poorly-worded
+    commit: ff6dd4c4d5de746ebb41602ec7b2f2e78b482f44
+    base: eebcca6e7714bcb827f933801406687ea15a2524
+    subject: "feat: print the board on the platform's old screens"
+    expect:
+      - { rule: suppressions_justified, result: pass }
+
+  # Nothing shows what the browser saved to be a choice.
+  - name: assertion-without-a-reason
+    commit: 5cc34926bf5047239494d6c160d9f76a78b17fb9
+    base: ff6dd4c4d5de746ebb41602ec7b2f2e78b482f44
+    subject: "feat: remember the line a passenger chose"
+    expect:
+      - { rule: suppressions_justified, result: fail }
