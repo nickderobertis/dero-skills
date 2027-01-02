@@ -1,0 +1,5 @@
+{
+  "name": "tram-depot",
+  "root": "rule-examples/tram/depot",
+  "targets": { "test": { "command": "uv run pytest rule-examples/tram/depot" } }
+}
