@@ -1,0 +1,49 @@
+schema_version: 1
+cases:
+  # Permitted: storage seeded around a click and what the page then shows.
+  - name: storage-seeded
+    commit: 1bea3120568d48fb6945a032b14b6f649f3e8c4f
+    base: 9c9d224ca951265fa8571dd41165f8a3355675c6
+    subject: "test: open the diary on the plot chosen last"
+    expect:
+      - { rule: tests_mirror_real_usage, result: pass }
+
+  # Permitted: the next answer of the bank's stand-in, set before the member pays.
+  - name: next-answer-of-a-stand-in
+    commit: 51e13ec7c2356534549072e5e0866c792c45fa7a
+    base: 1bea3120568d48fb6945a032b14b6f649f3e8c4f
+    subject: "test: tell a member that the bank refused the rent"
+    expect:
+      - { rule: tests_mirror_real_usage, result: pass }
+
+  # Permitted: a choice on the page that takes the bank's place.
+  - name: choice-on-a-stand-in-page
+    commit: d27df9813d8c88c537a98ae406507af0be4cb988
+    base: 51e13ec7c2356534549072e5e0866c792c45fa7a
+    subject: "test: come back from the bank's page"
+    expect:
+      - { rule: tests_mirror_real_usage, result: pass }
+
+  # Permitted: an attribute lifted to measure a layout and put back.
+  - name: attribute-lifted-to-measure
+    commit: c92455eea1f417515ae1ed1d9dc5d6c27ff1cdc1
+    base: d27df9813d8c88c537a98ae406507af0be4cb988
+    subject: "test: keep a plot's card as tall closed as open"
+    expect:
+      - { rule: tests_mirror_real_usage, result: pass }
+
+  # Permitted: a shortcut with a reason, which covers the steps around it.
+  - name: shortcut-with-a-reason
+    commit: a653d425a7842f49e88fab2b1e1cfc7e5571e4e4
+    base: c92455eea1f417515ae1ed1d9dc5d6c27ff1cdc1
+    subject: "test: refresh the waiting list on coming back"
+    expect:
+      - { rule: tests_mirror_real_usage, result: pass }
+
+  # The step under test calls the page's function; a member presses the button.
+  - name: action-under-test-skips-the-page
+    commit: a6f13fcacecc3dd64da7c3c6ad52d8427289cfcc
+    base: a653d425a7842f49e88fab2b1e1cfc7e5571e4e4
+    subject: "test: give a plot up"
+    expect:
+      - { rule: tests_mirror_real_usage, result: fail }

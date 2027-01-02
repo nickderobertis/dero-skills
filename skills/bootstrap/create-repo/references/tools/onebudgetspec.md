@@ -96,8 +96,9 @@ def test_enqueue_returns_without_waiting_for_the_export(exporter):
 time feature itself, where the clock is the event: a configured timeout or
 deadline firing near its value, or a retry's backoff schedule. So do an exact
 count of an action ("exactly one board check"), the absence of an operation
-("no whole-board walk") and a limit the product itself enforces (a truncation
-bound, a host's body-size limit). None of these is a tolerance anyone tunes, so
+("no whole-board walk"), a limit the product itself enforces (a truncation
+bound, a host's body-size limit) and a limit on what a user sees (how far a
+layout moves, overlaps or overflows). None of these is a tolerance anyone tunes, so
 none is ever a finding.
 
 Before — the contracts are mistaken for cost figures: the tests only record

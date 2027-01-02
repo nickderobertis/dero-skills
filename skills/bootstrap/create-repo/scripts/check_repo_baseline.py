@@ -950,7 +950,8 @@ def check_e2e_realism(repo: Path) -> list[Finding]:
             f"e2e-tier test(s) import a mocking library: {shown}",
             "confirm these drive the real boundary (subprocess, real local "
             "server/DB, real temp files), not a mock of the layer under test; "
-            "mock only a genuinely external third party, gated to the live tier",
+            "mock only a genuinely external third party, gated to the live tier, "
+            "or what else the `e2e_not_mocked` lint rule accepts",
         )
     ]
 

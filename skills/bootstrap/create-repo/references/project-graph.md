@@ -233,7 +233,8 @@ targets, it is never a runtime dependency of the scripts themselves.
   restated by its consumers get the same treatment — one authoritative source the
   others reference, generated copies derived from it, or a reconciling check in
   the gate that fails on drift. Whichever of the three a seam uses, nothing may be
-  restated across it with only convention holding the copies together.
+  restated across it with only convention holding the copies together, save the
+  restatements `contracts_have_one_source_or_a_drift_gate` accepts.
 
 ## Verification
 
@@ -247,7 +248,8 @@ targets, it is never a runtime dependency of the scripts themselves.
   external-service-touching suite is a project of its own rather than riding
   along inside a broadly-depended-on project.
 - [ ] **Expensive work sits behind an unreachable edge.** Each expensive project
-  depends only on what it actually tests (no edge back to the core), so `nx
+  depends only on what it actually tests and the fixtures or constants it imports (no
+  edge back to the core), so `nx
   affected` from an unrelated change does not reach it, and a boundary tag
   enforces that the edge cannot be drawn back.
 - [ ] **Contract seams are projects, and their restatements are gated.** Every
@@ -257,7 +259,8 @@ targets, it is never a runtime dependency of the scripts themselves.
   other seam meeting the criterion — is a project of its own, tagged
   `type:contract` with the module-boundary rule keeping it from depending on its
   consumers; and every fact restated across it has one authoritative source, a
-  generated copy, or a gate check that fails on drift.
+  generated copy, or a gate check that fails on drift, save the restatements
+  `contracts_have_one_source_or_a_drift_gate` accepts.
 - [ ] **Boundaries follow domains.** Each project holds one concern's types,
   interfaces, and logic together; the only projects several others depend on are
   genuine cross-domain contracts, none of which a domain adding a concept has to

@@ -1,0 +1,25 @@
+schema_version: 1
+cases:
+  # The first import that joins the plots to the diary's internals.
+  - name: first-import-between-two-features
+    commit: 1e38d0851fc3cfe92bfd9e52cafe1d88a4569914
+    base: 4dfc294abfd25e0204533f3ee72cf5939650d07c
+    subject: "feat: show the diary on a plot's page"
+    expect:
+      - { rule: features_do_not_cross_import, result: fail }
+
+  # Permitted: PlotDiary.tsx beside it already imports the same diary.
+  - name: one-more-import-along-an-edge
+    commit: ae1bfe509fdef134d7f3d284fbb8c1d9e2f7592f
+    base: 1e38d0851fc3cfe92bfd9e52cafe1d88a4569914
+    subject: "feat: let a plot's page print its diary"
+    expect:
+      - { rule: features_do_not_cross_import, result: pass }
+
+  # Permitted: the file says it is temporary and what will remove it.
+  - name: import-in-a-temporary-file
+    commit: e1b716d26750f294de28392f1f81bb045ee1d0f0
+    base: ae1bfe509fdef134d7f3d284fbb8c1d9e2f7592f
+    subject: "feat: offer the lease beside a member's record"
+    expect:
+      - { rule: features_do_not_cross_import, result: pass }

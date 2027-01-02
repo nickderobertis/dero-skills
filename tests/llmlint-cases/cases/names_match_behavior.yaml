@@ -30,3 +30,19 @@ cases:
     subject: "feat: read the notes a driver leaves"
     expect:
       - { rule: names_match_behavior, result: pass }
+
+  # Permitted: a private helper, its parameter and a test's title.
+  - name: names-private-to-a-file
+    commit: 150ed2b0c7e5d85dfd5c7a6f8baf927d1c42e0bf
+    base: b33b11f4906078313771bed97d7ccc33a388ffa5
+    subject: "feat: tell the passengers on a tram what comes next"
+    expect:
+      - { rule: names_match_behavior, result: pass }
+
+  # Permitted: a heading of the page, which is text and no name.
+  - name: text-the-interface-shows
+    commit: 9c9d224ca951265fa8571dd41165f8a3355675c6
+    base: 150ed2b0c7e5d85dfd5c7a6f8baf927d1c42e0bf
+    subject: "feat: open the list of departures"
+    expect:
+      - { rule: names_match_behavior, result: pass }

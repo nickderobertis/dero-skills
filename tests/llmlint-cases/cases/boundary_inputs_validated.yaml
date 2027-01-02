@@ -62,3 +62,19 @@ cases:
     subject: "feat: serve the notices of a day"
     expect:
       - { rule: boundary_inputs_validated, result: pass }
+
+  # Permitted: a type, a filter, an order and a length, each as the provider documents it.
+  - name: provider-honors-its-documentation
+    commit: 8c9d9ac025addc63f59b2ae36f2a47afb0dccf4f
+    base: 9f9cf26fbb7e4d0cf72478e917428c666fec38ec
+    subject: "feat: warn the depot of a frosty night"
+    expect:
+      - { rule: boundary_inputs_validated, result: pass }
+
+  # Permitted: only a message typed on purpose could hold the separator.
+  - name: input-built-to-imitate-the-format
+    commit: 91c33afcb5da46896f414e7687965deb8c391947
+    base: 8c9d9ac025addc63f59b2ae36f2a47afb0dccf4f
+    subject: "feat: keep what a driver tells the next shift"
+    expect:
+      - { rule: boundary_inputs_validated, result: pass }

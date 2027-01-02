@@ -31,3 +31,19 @@ cases:
     subject: "feat: remember the line a passenger chose"
     expect:
       - { rule: suppressions_justified, result: fail }
+
+  # Permitted: a test's assertions over the rows it made.
+  - name: assertion-over-the-tests-own-data
+    commit: 7621365981cebf9591827253081a6c4bcb840534
+    base: 8c96a6e3154db0405eb838fdf6b9761fe0a40614
+    subject: "test: print the rows a test made"
+    expect:
+      - { rule: suppressions_justified, result: pass }
+
+  # Permitted: a test's assertion over the answer of its own fake server.
+  - name: assertion-over-a-fake-servers-answer
+    commit: 4dfc294abfd25e0204533f3ee72cf5939650d07c
+    base: 7621365981cebf9591827253081a6c4bcb840534
+    subject: "test: read the notices from a fake server"
+    expect:
+      - { rule: suppressions_justified, result: pass }

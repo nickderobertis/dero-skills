@@ -1,6 +1,6 @@
 # Bash / shell judge-level rules (plugin). Pairs with languages/bash.md.
 # llmlint: ignore-file[changed_behavior_has_e2e] these are LLM-judge config invariants with no deterministic runtime path; the blocking model lint exercises the changed rule configuration.
-version: 1.4.0
+version: 1.5.0
 
 rules:
   - name: robust_shell
@@ -10,6 +10,10 @@ rules:
       expansion is quoted, and network and filesystem failures are handled explicitly or
       left to end the script under `set -e`. false when `set -euo pipefail` is omitted, an
       expansion is unquoted, or the script hides a failure or carries on past it.
+      An unquoted outer expansion that holds a quoted one (`${X:+"$X"}`) is the idiom for an
+      optional argument and is true. So is a command that cannot fail on the values it is given,
+      and a clean-up that runs while the script ends. A violation names the failure that can
+      really happen and the wrong result the script then reports as success.
     files:
       include: ["**/*.sh", "bin/**"]
     require_line_attribution: true

@@ -16,8 +16,9 @@ Language-level conventions for shell-script repos. Combine with a product shape
   dropping the bar (coverage tooling is coarser here); when you do, record the
   reason in `AGENTS.md` rather than silently skipping it.
 - **Robustness.** `set -euo pipefail` (`set -eu` in a POSIX `sh` script); quote
-  expansions; handle network and filesystem failures, or leave them to end the script
-  under `set -e`, and never hide one or carry on past it.
+  expansions, save the outer one of `${X:+"$X"}`; handle network and filesystem failures,
+  or leave them to end the script under `set -e`, and never hide one or carry on past it,
+  save in a clean-up that runs while the script ends.
 - **Command mapping.** The root recipes delegate to the orchestrator, which runs
   the per-project targets named below.
   - `just check` -> `nx affected -t format lint test` plus the repo-level
@@ -111,7 +112,8 @@ every language.
   documented lower bar in `AGENTS.md` (shell is the most likely case to justify
   lowering it), still enforced.
 - [ ] **Robustness.** `set -euo pipefail` (`set -eu` in a POSIX `sh` script), quoted
-  expansions, and every network/filesystem failure handled or left to end the script.
+  expansions (save the outer one of `${X:+"$X"}`), and every network/filesystem failure
+  handled or left to end the script, save in a clean-up that runs while it ends.
 - [ ] **CI matrix.** CI runs across the supported OSes and proves the scripts
   end-to-end, not just that they parse.
 - [ ] **Projects without a workspace primitive.** Each shell project has a

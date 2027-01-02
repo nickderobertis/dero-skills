@@ -1,7 +1,7 @@
 # Project-graph ongoing rules (plugin). Pairs with project-graph.md — the checks
 # that keep the project graph doing its job as the repo keeps changing, not just
 # at creation. Composed into every repo, since the Nx project graph is mandatory.
-version: 1.4.0
+version: 1.5.0
 
 rules:
   - name: instruction_layer_localized
@@ -19,6 +19,10 @@ rules:
       in a broadly-depended-on project, or its project depends on unrelated code
       (an import, a `dependsOn`, or an implicit dependency), so every change in the
       repo pays for it.
+      An import of a fixture or a constant that the suite uses, and the shared inputs the
+      workspace gives every project, are edges to what the test needs, and are true even where
+      they now and then run it for a neighboring change. A violation names the unrelated code
+      whose ordinary changes run the suite.
     files:
       include:
         - "**/e2e/**"

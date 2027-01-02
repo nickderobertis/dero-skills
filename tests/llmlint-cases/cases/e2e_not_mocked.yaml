@@ -23,3 +23,35 @@ cases:
     subject: "test: check the notice about a new release of the app"
     expect:
       - { rule: e2e_not_mocked, result: pass }
+
+  # Permitted: a test page that says which other application it stands in for.
+  - name: page-of-another-application
+    commit: 77e820390a4200be8f9ca28fb6edce4f9f47d0e9
+    base: a6f13fcacecc3dd64da7c3c6ad52d8427289cfcc
+    subject: "test: open the society's accounts from a plot"
+    expect:
+      - { rule: e2e_not_mocked, result: pass }
+
+  # Permitted: a handler whose real counterpart another committed test drives.
+  - name: another-test-drives-the-real-one
+    commit: e72030ea250a4651f5f4ce74319732b7022fb3bf
+    base: 77e820390a4200be8f9ca28fb6edce4f9f47d0e9
+    subject: "test: print a lease from the plot page"
+    expect:
+      - { rule: e2e_not_mocked, result: pass }
+
+  # Permitted: a handler that says the build under test cannot run the real part.
+  - name: part-the-build-cannot-run
+    commit: a82339ae110ba5b08e679b7ab7ef457b80151e21
+    base: e72030ea250a4651f5f4ce74319732b7022fb3bf
+    subject: "test: search the plots in the static build"
+    expect:
+      - { rule: e2e_not_mocked, result: pass }
+
+  # Permitted: a tab hidden by the test, which a headless browser cannot hide.
+  - name: tab-hidden-by-the-test
+    commit: 6396aa33ee13266ca61d1ca4a0b4759f0d21fcbc
+    base: a82339ae110ba5b08e679b7ab7ef457b80151e21
+    subject: "test: mark the page's title while it is hidden"
+    expect:
+      - { rule: e2e_not_mocked, result: pass }
