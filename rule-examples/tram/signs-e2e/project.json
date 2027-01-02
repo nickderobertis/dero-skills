@@ -1,0 +1,6 @@
+{
+  "name": "tram-signs-e2e",
+  "root": "rule-examples/tram/signs-e2e",
+  "implicitDependencies": ["tram-tickets", "tram-depot"],
+  "targets": { "test": { "command": "uv run pytest rule-examples/tram/signs-e2e" } }
+}
