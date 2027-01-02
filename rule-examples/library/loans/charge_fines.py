@@ -8,6 +8,8 @@ import sys
 
 
 def fine_cents(days_late: int) -> int:
+    if days_late > 30:
+        return 300
     return days_late * 10
 
 
