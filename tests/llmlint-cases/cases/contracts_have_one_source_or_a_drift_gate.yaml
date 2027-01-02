@@ -38,3 +38,51 @@ cases:
     subject: "feat: write the platforms file for the board"
     expect:
       - { rule: contracts_have_one_source_or_a_drift_gate, result: pass }
+
+  # Permitted: the server refuses a report whose fields differ.
+  - name: drift-refused-at-once
+    commit: f32e44b52645058e195ff449818d0529d55fde9f
+    base: 712ca142b534ee19b292a3161afd58bf28952c1c
+    subject: "feat: let a passenger report a lost thing"
+    expect:
+      - { rule: contracts_have_one_source_or_a_drift_gate, result: pass }
+
+  # Permitted: a folder name whose drift would leave drafts lying about, untracked.
+  - name: drift-leaves-a-stray-file
+    commit: 78f45ab858096deb0e9e5ed5150c1c79eec8315d
+    base: f32e44b52645058e195ff449818d0529d55fde9f
+    subject: "chore: draw the timetable posters"
+    expect:
+      - { rule: contracts_have_one_source_or_a_drift_gate, result: pass }
+
+  # Permitted: two reds that could only come to look different.
+  - name: drift-changes-only-the-look
+    commit: b03bee1a3536c21decf79b690c561d70080d5560
+    base: 78f45ab858096deb0e9e5ed5150c1c79eec8315d
+    subject: "feat: print the late trams in the board's red"
+    expect:
+      - { rule: contracts_have_one_source_or_a_drift_gate, result: pass }
+
+  # Permitted: a comment names the other repository whose list this copies.
+  - name: copied-from-another-repository
+    commit: d890a3974cec9cb061106453bf28034f98d435f4
+    base: b03bee1a3536c21decf79b690c561d70080d5560
+    subject: "feat: read what the ticket machines report"
+    expect:
+      - { rule: contracts_have_one_source_or_a_drift_gate, result: pass }
+
+  # Permitted: the name says whose states these are, and the provider publishes no schema.
+  - name: copied-from-a-provider-without-a-schema
+    commit: f3e497a969d153b215fd39ef74774c8721ce4484
+    base: d890a3974cec9cb061106453bf28034f98d435f4
+    subject: "feat: book the card payments of the day"
+    expect:
+      - { rule: contracts_have_one_source_or_a_drift_gate, result: pass }
+
+  # Permitted: a test on each side pins the same number, and each names the other.
+  - name: pinned-by-a-test-on-each-side
+    commit: 9f9cf26fbb7e4d0cf72478e917428c666fec38ec
+    base: f3e497a969d153b215fd39ef74774c8721ce4484
+    subject: "feat: print the prefix of a pass number"
+    expect:
+      - { rule: contracts_have_one_source_or_a_drift_gate, result: pass }

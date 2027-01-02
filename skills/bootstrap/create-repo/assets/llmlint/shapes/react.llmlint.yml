@@ -4,7 +4,7 @@
 # one-time hooks-lint/import-boundary setup checks are buildout-only
 # (buildout/shapes/react.llmlint.yml). This adds the ongoing React-code judgment
 # that ESLint/Biome can't express.
-version: 1.3.0
+version: 1.4.0
 
 rules:
   - name: features_do_not_cross_import
@@ -14,6 +14,8 @@ rules:
       routes/app layer or through shared top-level modules. false when a feature
       module reaches directly into another feature's internal files, coupling the
       two and breaking the unidirectional shared → features → app flow.
+      One more import along an edge that already stood between the two features is true. So is
+      an import in a file that says it is temporary and what will remove it.
     files:
       include:
         - "**/features/**/*.ts"

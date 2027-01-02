@@ -22,3 +22,19 @@ cases:
     subject: "test: add the scripts that prepare a test depot"
     expect:
       - { rule: tool_output_is_signal, relevant: false }
+
+  # Permitted: the assertions of a test, which print nothing of their own.
+  - name: assertions-of-a-test
+    commit: 5c7e3a053c45604d9527c420fb957040ae9fb027
+    base: 6396aa33ee13266ca61d1ca4a0b4759f0d21fcbc
+    subject: "test: check the script that compares the colours"
+    expect:
+      - { rule: tool_output_is_signal, result: pass }
+
+  # Permitted: the errors of bash and psql, which name what was missing or refused.
+  - name: error-of-the-runtime-or-a-tool
+    commit: b3190340bf92545092d86c4619d186357fc6f8a7
+    base: 5c7e3a053c45604d9527c420fb957040ae9fb027
+    subject: "chore: load the stops into the database"
+    expect:
+      - { rule: tool_output_is_signal, result: pass }

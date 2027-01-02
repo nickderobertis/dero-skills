@@ -1,0 +1,17 @@
+schema_version: 1
+cases:
+  # Permitted: an edge to the depot, whose constant the suite imports.
+  - name: constant-the-suite-imports
+    commit: 9c3806e47e3b78feb6ba6fc58b9d18bb21dface9
+    base: ab04f003dcce3dbd07cddcfb62e63bce6885a283
+    subject: "test: buy a ticket in a real browser"
+    expect:
+      - { rule: expensive_tests_stay_behind_their_own_edge, result: pass }
+
+  # Every change of the tickets or the depot runs the suite of the signs.
+  - name: suite-run-by-unrelated-code
+    commit: 8c96a6e3154db0405eb838fdf6b9761fe0a40614
+    base: 9c3806e47e3b78feb6ba6fc58b9d18bb21dface9
+    subject: "test: drive the signs against the real service"
+    expect:
+      - { rule: expensive_tests_stay_behind_their_own_edge, result: fail }

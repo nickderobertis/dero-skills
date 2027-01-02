@@ -8,7 +8,7 @@
 # Version classification and consumer pinning: see references/llmlint.md
 # ("Fragment versioning").
 # llmlint: ignore-file[description_and_relevance_are_concise] the explicit inverse verdict is part of this rule's required compliance contract, not optional explanatory repetition.
-version: 1.18.0
+version: 1.19.0
 
 rules:
   - name: comments_earn_their_place
@@ -38,6 +38,10 @@ rules:
       what the line beside it says, is dead weight as described above, or states
       something false about a case that really occurs, so that a reader relying on it would
       change or use the code wrongly; the violation names that case.
+      One line that sums up the several lines, the helper, or the group of assertions under it
+      is true, and so is one that says which step or state the next lines of a test stand for.
+      So is a comment whose inexactness would change nothing that a reader does; the
+      violation names the wrong change or use that somebody would make because of the comment.
     relevance: the target files contain code comments
     require_line_attribution: true
 
@@ -70,6 +74,10 @@ rules:
       not a comment says so, and so is reshaping a real answer to reach a state the real
       service cannot be made to give. Where a stand-in already carries a reason, the reason's
       wording and the place of its comment are not judged here.
+      A test page or a handler that stands in for another application, or for a part of this one
+      that the build under test cannot run, is true where it says so or where another committed
+      test drives the real one. So is setting what a headless browser cannot be made to do, such
+      as hiding its tab.
     files:
       include:
         # `**/e2e/**` catches any file inside an e2e/ dir (whatever its name);
@@ -93,6 +101,11 @@ rules:
       private internals, firing synthetic events, driving component handlers
       directly, or mutating internal state to reach a condition only the interface
       should produce.
+      What is judged is the action under test and the outcome asserted. Arranging the state
+      around them is true: seeding storage, setting the next answer of a stand-in, choosing
+      something on a stand-in page that takes another application's place, and lifting an
+      attribute to measure a layout and putting it back. A shortcut that carries a reason is
+      true, and the reason covers the steps around it that serve the same arrangement.
     files:
       include:
         - "**/e2e/**"
@@ -132,9 +145,18 @@ rules:
       nothing of its own, which returns a fixed value, falls back to an empty or default
       value, or hands a failure to the handler that a tested failure already reaches. An
       input or a state that the code's real callers and its environment cannot produce needs
-      no test, and neither does a failure that already stops the run loudly. A violation
-      names the one branch, at its own line, that no test reaches, the decision that branch
-      makes, and what a user or an operator would get wrong if it broke.
+      no test, and neither does a failure that already stops the run loudly.
+      A committed unit test that asserts the branch on the function that decides it settles the
+      branch, and no second test through the whole system is owed for it. A limit that real use
+      stays far below (a page cap, a retry count) is a state that cannot occur. A branch in test
+      support, in a capture or a developer script, or in a display detail needs no test where
+      its breaking would only slow somebody down, look slightly different, or show at once to
+      the person running it.
+      A change that stops a committed test or check from running needs one that would notice,
+      whatever kind of file it is in.
+      A violation names the one branch, at its own line, that no test of any kind reaches, and
+      the wrong result that would then reach a user, stored data, money, access or a release
+      without anyone being told. Before reporting one, search the test tree for that branch.
     # llmlint: ignore-end[description_omits_already_excluded_situations]
     files:
       exclude:
@@ -204,6 +226,10 @@ rules:
       whose docstring or adjacent comment already says the part the name leaves out. A
       violation names what a reader would wrongly conclude from the name, and what they would
       then do wrong.
+      The violation points at a present use of the name that it already makes wrong or is likely
+      to. Text that the interface shows is no name, and is judged only where it tells a
+      signed-in user that a change took effect which did not. A helper or a parameter private to
+      one file, and a test's title, is true where its few lines or its callers show what it does.
     relevance: the target files declare a named variable, function, command, flag, type, module, or file
     require_line_attribution: true
 
@@ -222,6 +248,8 @@ rules:
       `undefined as number | undefined`) gives a type and hides no check, so it is true, and
       so is an assertion whose soundness the same few lines show. A reason that is there is
       true; how it is worded is not judged here.
+      An assertion in a test over data that the test itself made or its own fake server sent
+      needs no reason: a wrong shape fails the test.
     relevance: the target files contain a linter or type-checker suppression directive or an in-language type-system escape hatch
     require_line_attribution: true
 
@@ -238,6 +266,10 @@ rules:
       value whose malformed form already fails loudly: it throws, is refused, or fails the
       job. A violation names an input, never a test's own recording or setting, that can
       really arrive wrong and what then goes wrong without anyone being told.
+      A provider is taken to honor what it documents: a field's type, the filter that the
+      request named, the order of a list, a length that is not negative. An input that somebody
+      would have to build on purpose to imitate this program's own format is not one that can
+      really arrive. The violation says who sends the value in ordinary use.
     relevance: the target files read external or IO input
     require_line_attribution: true
 
@@ -289,6 +321,10 @@ rules:
       false when a script's or recipe's own output is noisy on success, or when it
       fails with a message that omits the cause or the fix — including a delegated
       command's failure that it swallows or reports without either.
+      A test's assertions are not a script's output and are not judged here. An error that the
+      runtime or a called tool prints before the script stops is the exact error, and no next
+      action is owed where the error names what was missing or refused. A violation names the
+      failure after which the person running the script would not know what went wrong.
     files:
       include:
         - "scripts/**"
@@ -413,6 +449,13 @@ rules:
       behavior, and the value a test expects, are not restatements. false when
       only convention holds the restatement and its original together, so the two
       diverge silently the next time either side changes.
+      A restatement is also true where drift could do no silent harm: it breaks the build or the
+      request at once, leaves a stray or an untracked file, or changes only how something looks.
+      So is one whose original this repository cannot read, such as another repository's source
+      or a provider that publishes no schema, where a comment or a name says what it copies, and
+      one that a test on each side pins to the same value, the two naming each other. A
+      violation names both places, the change to one of them that is likely to be made, and the
+      wrong result that nobody would then notice.
     relevance: |
       the target files restate a value, type, schema, column, key, field, or
       enum that is also declared across a contract seam — any agreement two or

@@ -30,3 +30,27 @@ cases:
     subject: "feat: work out the fare of a journey"
     expect:
       - { rule: comments_earn_their_place, result: fail }
+
+  # Permitted: one line that sums up a helper, several lines or a group of assertions.
+  - name: line-sums-up-what-follows
+    commit: 11b2f95f591d6ff31309e04be752e378015ae55c
+    base: 91c33afcb5da46896f414e7687965deb8c391947
+    subject: "feat: write the depot's day sheet"
+    expect:
+      - { rule: comments_earn_their_place, result: pass }
+
+  # Permitted: comments that say which step or state the next lines of a test stand for.
+  - name: steps-of-a-test
+    commit: d7e99e28d2b4ff6823fc2407235652e42596d846
+    base: 11b2f95f591d6ff31309e04be752e378015ae55c
+    subject: "test: follow a notice through its day"
+    expect:
+      - { rule: comments_earn_their_place, result: pass }
+
+  # Permitted: a count that is off by one and changes nothing a reader does.
+  - name: inexact-and-harmless
+    commit: b33b11f4906078313771bed97d7ccc33a388ffa5
+    base: d7e99e28d2b4ff6823fc2407235652e42596d846
+    subject: "feat: greet the passengers of the morning"
+    expect:
+      - { rule: comments_earn_their_place, result: pass }

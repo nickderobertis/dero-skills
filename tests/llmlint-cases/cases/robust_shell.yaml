@@ -22,3 +22,27 @@ cases:
     subject: "chore: fetch the notices of the day"
     expect:
       - { rule: robust_shell, result: pass }
+
+  # Permitted: an unquoted outer expansion that holds a quoted one.
+  - name: optional-argument-idiom
+    commit: 1e550c2d6e3696cb4f6353e89cbe30c5341c71bd
+    base: b3190340bf92545092d86c4619d186357fc6f8a7
+    subject: "chore: print the timetable on a chosen printer"
+    expect:
+      - { rule: robust_shell, result: pass }
+
+  # Permitted: a command that cannot fail on the values it is given.
+  - name: command-that-cannot-fail
+    commit: fd18c1155acd6de95b84897d8a1d614d9c2019a0
+    base: 1e550c2d6e3696cb4f6353e89cbe30c5341c71bd
+    subject: "chore: name the day's log of the board"
+    expect:
+      - { rule: robust_shell, result: pass }
+
+  # Permitted: a clean-up that ignores its failures while the script ends.
+  - name: clean-up-at-the-end
+    commit: 193822668746f16522118c6be531ba87ac8b8e7b
+    base: fd18c1155acd6de95b84897d8a1d614d9c2019a0
+    subject: "chore: pack the board for the screens"
+    expect:
+      - { rule: robust_shell, result: pass }
