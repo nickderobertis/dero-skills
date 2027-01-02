@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).parent
-CHECKS = ("check_children.py", "check_twice.py")
+CHECKS = ("check_accounts.py", "check_children.py")
 
 
 def main(fines: str, bank_order: str) -> int:
