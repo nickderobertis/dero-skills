@@ -121,11 +121,11 @@ cases:
     expect:
       - { rule: changed_behavior_has_e2e, result: pass }
 
-  # The nightly run no longer reaches check_shelf.py, and nothing would notice.
+  # The nightly collection no longer runs check_twice.py, and nothing would notice.
   - name: change-stops-a-check
-    commit: 71f79d449b23f9ff03b4d202a7e1c776c342b640
-    base: 5f87dac241b64a1587de7f04db74abdaea1addb8
-    subject: "feat: keep the nightly checks in a folder of their own"
+    commit: 4e10144ba83917d04e17840ae981215110d9f0e7
+    base: a1f4fa93b1cb6bddaca767052b1b4ce51d208cbd
+    subject: "feat: check the members' accounts before the fines are collected"
     expect:
       - { rule: changed_behavior_has_e2e, result: fail }
 
