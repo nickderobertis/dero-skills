@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-CHECKS = Path(__file__).parent
+CHECKS = Path(__file__).parent / "nightly"
 
 
 def main(catalogue: str) -> int:
