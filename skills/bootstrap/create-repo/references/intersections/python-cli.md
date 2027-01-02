@@ -20,7 +20,7 @@ shared guidance.
   argument-parsing bugs; `monkeypatch`/`unittest.mock` stubbing the filesystem,
   subprocess, or network the command uses proves the mock, not the tool. Use real
   files in `tmp_path` and a real local server; mock only a genuinely external
-  third party you can't run, gated to the live tier.
+  third party you can't run, gated to the live tier, or what else `e2e_not_mocked` accepts.
 - **Run-without-install.** Document `uvx <tool>` / `uv run` usage so users can
   try it without a global install.
 - **Distribution.** Build a wheel and sdist; publish with checksums. Keep

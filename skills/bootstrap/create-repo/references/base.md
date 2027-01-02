@@ -38,9 +38,11 @@ composed plan carries before any shape/language/cross-cutting items are added.
   loop, so it drives the real artifact across real boundaries; mocking the layer
   under test is a fail. Durable behavior — it runs again, or something relies on
   it after the change lands — gets a committed realistic test for each changed branch
-  that decides something. A failure that already stops the run loudly, and a state no
-  real caller can produce, owe none. One-off code that
-  says so at its site, and durable code whose site names why a test would cost
+  that decides something, or a unit test on the function that decides it. A failure that
+  already stops the run loudly, and a state no real caller can produce, owe none. Nor does
+  a branch in test support, a capture or developer script or a display detail whose
+  breaking would only slow somebody down, look slightly different or show at once. One-off
+  code that says so at its site, and durable code whose site names why a test would cost
   more than it protects and what proved it instead, owe none; a
   behavior-preserving edit, or one to the wording alone of a label, message or log
   line, owes none. `changed_behavior_has_e2e` is the
@@ -48,7 +50,7 @@ composed plan carries before any shape/language/cross-cutting items are added.
   Test as close as possible to what the user does — exercise the software through its real interface (the
   CLI as a command, an HTTP route as a request, the public API as a caller, the
   UI through user-facing actions), not through internal shortcuts a real user
-  could never take.
+  could never take. Arranging the state around the action under test may take one.
 - **A contract is any agreement across a seam, and storage and internal code
   boundaries are contracts too.** The criterion: two or more parties must both
   hold to it and at least one can change independently of the other. Contracts
@@ -66,7 +68,8 @@ composed plan carries before any shape/language/cross-cutting items are added.
   and non-breaking; state it literally, so consumers restate it rather than
   deciding it again; never change it unilaterally once agreed; and keep one
   authoritative source, a generated copy, or a reconciling drift check for any
-  fact restated across it.
+  fact restated across it, save the restatements
+  `contracts_have_one_source_or_a_drift_gate` accepts.
 - **Security is a baseline invariant, not a follow-up.** Secrets never enter the
   tree — they live in the platform's secret store and are referenced by name;
   every external input is validated at its trust boundary before use, save the
@@ -112,9 +115,9 @@ composed plan carries before any shape/language/cross-cutting items are added.
   threshold (95% line coverage by default, or a documented lower bar in
   `AGENTS.md`).
 - [ ] **Proportional proof of changed journeys.** Under `changed_behavior_has_e2e`,
-  verify each durable changed branch that decides something has its committed test or
-  a site comment naming the cost and the proof used instead; one-off code marked so at
-  its site owes none. Required e2e drives the
+  verify each durable changed branch that decides something has its committed test, a
+  unit test on the deciding function included, or a site comment naming the cost and the
+  proof used instead; one-off code marked so at its site owes none. Required e2e drives the
   real artifact across real boundaries — never mocking the layer under test —
   covering happy path **and** failure/recovery inside `just check` (an expensive
   test retained outside the default run is a documented exception CI still runs).
@@ -125,7 +128,7 @@ composed plan carries before any shape/language/cross-cutting items are added.
   non-breaking, is stated literally rather than left for each consumer to decide,
   is not changed out from under its consumers, and has one authoritative source,
   a generated copy, or a gate check that fails on drift for every fact restated
-  across it.
+  across it, save the restatements `contracts_have_one_source_or_a_drift_gate` accepts.
 - [ ] **User design decisions recorded.** Every durable design decision the user
   stated lives at the scope it governs — the important ones in that scope's
   `AGENTS.md`, the rest in a `DESIGN.md` nested there, holding only

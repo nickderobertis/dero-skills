@@ -17,7 +17,8 @@ them, don't re-derive them.
   `services/` folders.
 - **Unidirectional architecture, enforced by lint.** Dependencies flow one way —
   shared → features → app; a feature never reaches into another feature's
-  internals (compose them at the routes/app layer instead). Enforce it in the
+  internals (compose them at the routes/app layer instead), save along an edge that
+  already stood or in a file that says it is temporary and what will remove it. Enforce it in the
   linter (ESLint `import/no-restricted-paths`, or Biome `noRestrictedImports`),
   not by convention — an unenforced boundary erodes. Inside a project that is
   the linter's job; *between* projects it is the module-boundary tag rule's, and
@@ -76,7 +77,7 @@ them, don't re-derive them.
   project's top-level `components/`/`hooks/`/`lib/`/`utils/` — and in a `ui`
   project once a second app consumes it.
 - [ ] **Boundaries enforced at both scopes.** Unidirectional import rules
-  (shared → features → app, no cross-feature internal imports) are enforced by
+  (shared → features → app, no new edge between two features' internals) are enforced by
   the linter (`import/no-restricted-paths` or Biome `noRestrictedImports`), not
   convention — and *between* app projects by the module-boundary tag rule, so a
   second app depends on a shared `ui` project rather than reaching into the

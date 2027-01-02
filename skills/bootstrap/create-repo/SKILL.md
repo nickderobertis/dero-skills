@@ -74,7 +74,7 @@ clone, run one command, and trust.
    environment-dependent checks.
 5. **Make every script agent-friendly.** A script's output is context the next
    agent reads. Emit almost nothing on success; on failure, print the exact
-   error and a concrete suggested action.
+   error and, where it does not make the next step plain, a concrete suggested action.
 6. **Automate realistic tests — an invariant, not a preference.** In an
    agent-driven repo the test suite is the *only* QA loop, so realism and
    completeness carry the same force as the strict gate. **Never mock the layer
@@ -82,7 +82,8 @@ clone, run one command, and trust.
    entry point proves the mock, not the product, and a green mocked suite is
    worse than none (the next agent builds on its false confidence). Drive the
    real artifact across real boundaries the way a user does; mock only a genuinely
-   external third party you can't run. "Done" means
+   external third party you can't run, or what else `e2e_not_mocked` in the base rules
+   accepts. "Done" means
    **complete, not minimal** for journeys owing e2e under that criterion:
    happy path *and* failure/recovery — not one smoke test. Coverage is a floor
    (satisfiable with mocks that prove nothing), not the target. A test too
