@@ -249,7 +249,7 @@ rules:
       so is an assertion whose soundness the same few lines show. A reason that is there is
       true; how it is worded is not judged here.
       An assertion in a test over data that the test itself made or its own fake server sent
-      needs no reason: a wrong shape fails the test.
+      needs no reason.
     relevance: the target files contain a linter or type-checker suppression directive or an in-language type-system escape hatch
     require_line_attribution: true
 
