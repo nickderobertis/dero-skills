@@ -309,6 +309,7 @@ rules:
     # orchestrator does not own that tool's stdout, and references/project-graph.md
     # *requires* those recipes to delegate.
     # llmlint: ignore[description_yields_clear_verdict] the false clause's missing fix is the next action the true clause asks for, which an error that makes it plain does not leave out.
+    # llmlint: ignore-block[description_omits_already_excluded_situations] `files` leaves out only test folders; a test beside its script (`scripts/check-colours.test.sh`) is judged, so the sentence on a test's assertions decides its verdict.
     description: |
       Judges the output a repository's OWN code produces — the lines its scripts,
       functions, and recipe bodies print themselves.
@@ -325,6 +326,7 @@ rules:
       runtime or a called tool prints before the script stops is the exact error, and no next
       action is owed where the error names what was missing or refused. A violation names the
       failure after which the person running the script would not know what went wrong.
+    # llmlint: ignore-end[description_omits_already_excluded_situations]
     files:
       include:
         - "scripts/**"
